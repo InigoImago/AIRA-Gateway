@@ -105,7 +105,11 @@ oidc:
   # **The console's own client**, and the only setting here that no settings class declares: the
   # SPA's entrypoint writes it into `runtime-config.js` at container start. One image, any realm.
   client_id: aira-gateway
-  # Only when it is not `<issuer>/protocol/openid-connect/certs`.
+  # **Leave empty only on the bundled stack.** The issuer is what the *browser* got the token
+  # from and must match `iss` exactly; the JWKS is fetched by the container, which cannot reach a
+  # `localhost` the browser can — so `docker-compose.apps.yml` substitutes an in-network default
+  # when this is empty. Point at your own Keycloak and that default is somebody else's server:
+  # set it explicitly, or the two halves of one address disagree in the direction nothing checks.
   jwks_uri: ''
   # Several realms at once (`FRD-118`), `issuer|audience|jwks_uri` per entry, `;`-separated.
   issuers: ''
