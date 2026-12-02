@@ -171,7 +171,7 @@ Two things a reader will look for and not find, neither of them changed here:
   quoted onward: `FRD-616` §1 rests on it, and this paragraph is where that reader arrives.
 
   structlog wrote to stdout through `PrintLoggerFactory`, past the standard library, so the OTLP
-  log handler on the root logger carried framework records only. `f49bd2c` added
+  log handler on the root logger carried framework records only. `c4e5746` added
   `forward_to_stdlib` — a processor after the renderer that hands the rendered line to
   `logging.getLogger("aira.app")`, which propagates to the root logger and therefore to the OTLP
   handler. One rendering, two sinks; stdout is byte-for-byte what it was.

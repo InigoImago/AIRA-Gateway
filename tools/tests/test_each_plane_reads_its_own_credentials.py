@@ -16,8 +16,8 @@ from aira_management.config.app_settings import ManagementSettings
 from aira_management.config.database import build_databases
 from sqlalchemy.engine import make_url
 
-from aira_common import config
 from aira_common.config import PLANE_CREDENTIALS, VaultSource
+from aira_common.config import settings as config
 from aira_gateway.config import GatewaySettings
 from aira_gateway.security import unsafe_settings
 
@@ -88,7 +88,10 @@ def test_one_path_gives_each_plane_its_own_kafka_identity(vault_holds) -> None:
 
     consumer, relay = _gateway().kafka_security(), _management().kafka_security()
 
-    assert (consumer.sasl_username, consumer.sasl_password) == ("aira-gw-consumer", "consumer-kafka")
+    assert (consumer.sasl_username, consumer.sasl_password) == (
+        "aira-gw-consumer",
+        "consumer-kafka",
+    )
     assert (relay.sasl_username, relay.sasl_password) == ("aira-mgmt-relay", "relay-kafka")
 
 

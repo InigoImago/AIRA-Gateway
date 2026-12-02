@@ -49,6 +49,24 @@ def test_the_renderer_refuses_every_credential_and_the_two_that_open_vault() -> 
     ) == config_render.FORBIDDEN
 
 
+def test_the_images_carry_the_same_answer_written_down() -> None:
+    """An image carries one plane and cannot ask the other's settings class (`FRD-158`), so the
+    renderer inside it reads a list written in `aira_common.config.credentials` — held here to
+    both classes, both ways: a credential added to either plane fails until it is named there."""
+    from aira_common.config import credentials as written
+
+    assert credential_settings.credentials() == written.CREDENTIALS
+    shaped = {
+        name for name in credential_settings.settings_names() if name.endswith(written.SUFFIXES)
+    }
+    assert shaped - credential_settings.credentials() == written.NOT_CREDENTIALS
+    for name in sorted(credential_settings.settings_names() | {"AIRA_NO_SUCH_API_KEY"}):
+        derived = name in credential_settings.credentials() or (
+            name.endswith(written.SUFFIXES) and name not in credential_settings.settings_names()
+        )
+        assert written.is_credential(name) is derived, name
+
+
 @pytest.mark.parametrize(
     ("section", "key"),
     [

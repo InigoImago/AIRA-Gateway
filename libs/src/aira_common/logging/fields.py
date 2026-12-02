@@ -89,6 +89,12 @@ FIELDS: dict[str, Field] = {
     ),
     "clock_skew_seconds": _plain("float", "The clock skew a token check tolerates."),
     "commit": _plain("str", "The commit a process's image was built from, as its image says."),
+    "config_sha256": _plain("str", "The SHA-256 of an installation's YAML, as it was read."),
+    "config_source": _plain(
+        "str",
+        "Where an installation's YAML was read from: a file's path, or the variable that held it "
+        "(AIRA_CONFIG_YAML_B64, AIRA_CONFIG_YAML).",
+    ),
     "constraint": _plain("str", "The database constraint an error names; never the values."),
     "cost_nanos": _plain("int", "What a request cost, in nano-units of the currency."),
     "count": _plain("int", "How many."),
@@ -102,6 +108,20 @@ FIELDS: dict[str, Field] = {
     "detail": _plain("str", "A sentence about what happened, written by AIRA."),
     "dropped": _plain("int", "How many were dropped."),
     "duration_ms": _plain("float", "How long it took, in milliseconds."),
+    "env_file": _plain(
+        "str",
+        "The environment file a process loaded at its start (AIRA_ENV_FILE), or the one a "
+        "configuration was rendered to.",
+    ),
+    "env_file_changed": _plain(
+        "bool", "Whether rendering a configuration changed the environment file it wrote."
+    ),
+    "env_file_overridden": _plain(
+        "list",
+        "The variables an environment file sets that the process's own environment already held, "
+        "and kept.",
+    ),
+    "env_file_sha256": _plain("str", "The SHA-256 of an environment file, as read or written."),
     "environment": _plain("str", "The installation's stage: AIRA_ENVIRONMENT."),
     "error": _plain(
         "str",
@@ -186,8 +206,8 @@ FIELDS: dict[str, Field] = {
     "port": _plain("int", "A port."),
     "process": _plain(
         "str",
-        "Which process of a plane wrote the line: api, consumer, retention, relay, migrate, or the "
-        "Django command that was run.",
+        "Which process of a plane wrote the line: api, consumer, retention, relay, migrate, "
+        "config, or the Django command that was run.",
     ),
     "protocol": _plain("str", "A Kafka security protocol."),
     "provider": _plain("str", "Which upstream platform served a request."),
@@ -229,6 +249,9 @@ FIELDS: dict[str, Field] = {
     "settled": _plain("bool", "Whether a budget reservation was settled."),
     "shown": _plain("int", "How many items of a batch are shown."),
     "signal": _plain("str", "An OTLP signal: traces, metrics or logs."),
+    "settings": _plain(
+        "list", "The settings a finding is about, by their variables' names; never their values."
+    ),
     "signals": _plain("list", "The OTLP signals a process exports."),
     "slug": _plain("str", "A use case's slug."),
     "source": _plain("str", "Where a search was answered from: keycloak, local or none."),
@@ -277,6 +300,9 @@ FIELDS: dict[str, Field] = {
     "user": _plain("str", "The database account a service connects as."),
     "username": _person("A person's username."),
     "value": _plain("str", "A configuration value AIRA did not recognise."),
+    "variables": _plain(
+        "list", "The names of the variables a configuration sets or a line is about; never values."
+    ),
     "vendor": _plain("str", "A database vendor."),
     "version": _plain(
         "str",

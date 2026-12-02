@@ -11,6 +11,11 @@ left behind in plaintext by an operator who was told the copy was done.
 credential suffix and whose value is text. The text condition is what keeps a switch such as
 `AIRA_CORS_ALLOW_CREDENTIALS` — a boolean that only *mentions* credentials — out of Vault. The other
 three places are checked against this module by `tools/tests/test_one_list_of_credentials.py`.
+
+**And one written-down copy, for the images** (`FRD-158`). The renderer also runs inside an image,
+which carries one plane and cannot import the other's settings class, so
+`aira_common.config.credentials` writes the answer down — the suffixes and Vault's two are defined
+there and imported here, and the same test holds its list to this module's, both ways.
 """
 
 from __future__ import annotations
@@ -19,22 +24,9 @@ import types
 import typing
 from functools import cache
 
-#: What a credential's name ends in. `_SECRET_KEY` is Django's signing key, which ends in neither
-#: `_SECRET` nor `_API_KEY` and is the one credential every installation has.
-#: `_SERVICE_ACCOUNT_JSON` is how a cloud service account's key is named when written from memory.
-SUFFIXES = (
-    "_API_KEY",
-    "_PASSWORD",
-    "_SECRET",
-    "_SECRET_KEY",
-    "_CREDENTIALS",
-    "_TOKEN",
-    "_SERVICE_ACCOUNT_JSON",
-)
+from aira_common.config.credentials import SUFFIXES, VAULT_CREDENTIALS
 
-#: The two credentials that authenticate *to* Vault, so Vault cannot hold them: the AppRole's
-#: secret-id, and the development token `ADR-0007` allows for `local`.
-VAULT_CREDENTIALS = frozenset({"VAULT_SECRET_ID", "VAULT_TOKEN"})
+__all__ = ["SUFFIXES", "VAULT_CREDENTIALS", "credentials", "settings_names"]
 
 
 def _is_text(annotation: object) -> bool:
@@ -73,15 +65,3 @@ def credentials() -> frozenset[str]:
         for name, annotation in _fields().items()
         if name.endswith(SUFFIXES) and _is_text(annotation)
     )
-
-
-def is_credential(name: str) -> bool:
-    """Whether a value under `name` must never be written into an environment file.
-
-    A credential setting, a Vault credential, or a credential-shaped name that **no** setting
-    declares. The last is refused rather than let through because it reads nothing: a key written
-    under a misremembered name is still a key, in plaintext, in a file that is copied around.
-    """
-    if name in VAULT_CREDENTIALS or name in credentials():
-        return True
-    return name.endswith(SUFFIXES) and name not in settings_names()

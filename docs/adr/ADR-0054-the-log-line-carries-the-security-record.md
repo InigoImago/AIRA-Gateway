@@ -7,10 +7,10 @@
 ## Context
 
 The record of a request was a span and a database row. The delivery channel (`FRD-618`) forwarded
-one span per request to a SIEM, and `FRD-616` drafted a record stream nobody built. On a test installation the
-apps export logs to Graylog and **no traces**, so the SIEM received not one request, not one refused
-sign-in and not one change — and the log lines it did receive were the few a developer had chosen to
-write, beside text the servers printed outside the export.
+one span per request to a SIEM, and `FRD-616` drafted a record stream nobody built. On a test
+installation the apps export logs to Graylog and **no traces**, so the SIEM received not one
+request, not one refused sign-in and not one change — and the log lines it did receive were the few
+a developer had chosen to write, beside text the servers printed outside the export.
 
 Those lines were also written by the opposite rule to the one they needed. Every field went out as
 given, and a short list named what to pseudonymise; so `directory.search` wrote the name somebody

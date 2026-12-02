@@ -59,6 +59,7 @@ IMPORT_NAMES = {
     # `protobuf` installs as the `google` namespace package — a distribution name that shares
     # nothing with what you type after `import`.
     "protobuf": "google",
+    "pyyaml": "yaml",
 }
 
 #: Distributions that share one namespace, by the module prefix each installs; the longest prefix

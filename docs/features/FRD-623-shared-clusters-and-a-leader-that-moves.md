@@ -2,11 +2,11 @@
 
 > Phase: 7 · Status: **Done** · Owner: Vadim Scheibe
 >
-> Origin: operations prepared a test installation. Kafka runs as one development and one production cluster,
-> so several stages share a cluster. Redis runs as Redis Sentinel: a leader and followers, with
-> the leader moved to another server automatically, for example when one is restarted. Operations
-> asked whether AIRA's topics should carry the stage, and whether AIRA's Redis client supports
-> Sentinel.
+> Origin: operations prepared a test installation. Kafka runs as one development and one production
+> cluster, so several stages share a cluster. Redis runs as Redis Sentinel: a leader and followers,
+> with the leader moved to another server automatically, for example when one is restarted.
+> Operations asked whether AIRA's topics should carry the stage, and whether AIRA's Redis client
+> supports Sentinel.
 >
 > Related: [`FRD-204`](FRD-204-config-distribution-kafka.md) (configuration over Kafka),
 > [`ADR-0008`](../adr/ADR-0008-redis-shared-counters.md) (shared counters),

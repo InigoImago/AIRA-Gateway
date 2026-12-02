@@ -16,7 +16,7 @@ Five rules, each one a thing that actually happened or would:
 1. The ref is an **annotated tag**. A lightweight one has no message of its own — `git tag v0.1.2`
    rather than `git tag -a`, one missing flag. **This rule did not work until 2026-10-11**: it
    asked for `%(contents)`, which for a ref pointing at a commit is *the commit's message*, so a
-   lightweight tag passed all four rules and `v0.1.1` was published carrying `def905f`'s commit
+   lightweight tag passed all four rules and `v0.1.1` was published carrying `9ddcc52`'s commit
    message. The object type is now asked first; see `annotation`.
 2. There is a **subject** line.
 3. The subject is not a **restatement of the version**. `Release v0.1.0` is what the old mechanism
@@ -212,7 +212,7 @@ def annotation(version: str) -> str:
     So rule 1 never ran. A lightweight tag sailed through all four rules, because a commit message
     has a subject, a body, and says something — and the release was published with it.
 
-    That is not hypothetical. `v0.1.1` was published on 2026-10-11 with `def905f`'s commit message
+    That is not hypothetical. `v0.1.1` was published on 2026-10-11 with `9ddcc52`'s commit message
     as its release notes and `fix(tests): wait for the rows a request makes, not for one` as its
     title, while the annotated tag on the remote carried the real description all along. The cause
     was upstream of this file — `actions/checkout` leaves the triggering tag as a lightweight ref

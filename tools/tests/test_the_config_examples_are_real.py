@@ -227,22 +227,29 @@ def test_an_example_renders_a_configuration_the_product_accepts(example: Path) -
     machine that has already done the thing by hand"*.
     """
     rendered = _rendered(example)
+    # **Without Vault, and said so.** The integrated example names one, and the settings would ask
+    # it: this test passed only while an earlier test had left the process's Vault cache holding
+    # "no Vault", and failed after one that emptied it. Whether Vault holds the rest is
+    # `make config-check`'s question; this one is about the file.
+    supplied = {name: value for name, value in rendered.items() if not name.startswith("VAULT_")}
     # The two credentials the file deliberately omits and the settings insist on outside `local`.
     # Supplied here, not in the file, which is exactly the division of labour it describes.
-    supplied = dict(rendered)
     supplied.setdefault("AIRA_SECRET_KEY", "x" * 50)
     supplied.setdefault("AIRA_POSTGRES_PASSWORD", "not-a-real-password")
 
     from aira_management.config.app_settings import ManagementSettings
 
+    from aira_common.config import VaultSource
     from aira_gateway.config import GatewaySettings
 
+    VaultSource.reset()
     with mock.patch.dict(os.environ, supplied, clear=True):
         for settings_class in (GatewaySettings, ManagementSettings):
             # `_env_file=None`, or a developer's own `.env` is read on top and the example is no
             # longer what is being measured.
             settings = settings_class(_env_file=None)
             assert settings.environment == rendered["AIRA_ENVIRONMENT"]
+    VaultSource.reset()
 
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda p: p.name)

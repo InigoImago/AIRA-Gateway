@@ -1,8 +1,9 @@
 """Every request is a line a SIEM receives, whatever is exported beside it (`FRD-631` FR-5, FR-6,
 FR-11).
 
-On a test installation traces are not exported, and the record of a request was a span — so the SIEM saw no
-request at all, and no refused one. Three lines now, through the same pipeline as every other:
+On a test installation traces are not exported, and the record of a request was a span — so the SIEM
+saw no request at all, and no refused one. Three lines now, through the same pipeline as every
+other:
 
 - ``request_recorded`` for every audit row, said where every row passes (`RequestLogWriter.submit`)
   with the row's metadata and never its bodies;

@@ -43,6 +43,10 @@ dependencies = [
     # aira_common.counters — shared atomic counters for rate limits and budget
     # reservations (ADR-0008).
     "redis>=5.2",
+    # aira_common.config renders an installation's YAML inside either image (`FRD-158`). Both images
+    # carried it already, through uvicorn's `standard` extra — which is exactly how the two entries
+    # above were learnt: a transitive dependency is one an upgrade may drop.
+    "pyyaml>=6.0",
 ]
 
 [build-system]

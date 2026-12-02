@@ -371,7 +371,7 @@ jobs:
       # the annotated tag object — the thing that carries the release notes — is not in this
       # clone. `%(contents)` of a ref that points at a commit is **the commit's message**, which
       # is a plausible-looking description with a subject and a body, so nothing failed: `v0.1.1`
-      # was published on 2026-10-11 with `def905f`'s commit message as its notes and
+      # was published on 2026-10-11 with `9ddcc52`'s commit message as its notes and
       # `fix(tests): wait for the rows a request makes, not for one` as its title.
       #
       # `--force` because the ref already exists, pointing at the commit. The type is then

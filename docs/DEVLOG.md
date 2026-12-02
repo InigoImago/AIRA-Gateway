@@ -5,12 +5,122 @@ Keep entries short; link to ADRs/FRDs/commits for detail.
 
 ---
 
+## OpenCode 1's own install, and the interface tests that ran into it (2026-12-02)
+
+The two OpenCode 1 budget-plugin tests that failed `make ci` on 2026-12-01 (on `main` too) were not
+about the plugin, the gateway or the mock. **OpenCode 1.19.3 installs `@opencode-ai/plugin` beside
+every configuration directory it reads, at every start** — with npm's own library, in-process —
+and with a TUI plugin configured the interface starts a second install of the same package into
+the same directories, the two serialised by a file lock. Read from the binary, and watched:
+
+- in every stalled run the install into the project's `.opencode` was unfinished (no
+  `package-lock.json`, `node_modules` half written) while the session stopped — once before its
+  first request, once after the tool call, once after the answer with the interface still busy;
+  in the clean runs it had finished before the turn needed it;
+- the install downloads the package's dependencies, one of them `effect`'s 4.0 beta: 94 s for
+  that tarball on this machine's link with an empty cache, 5 s for the whole install with a warm
+  one. Each test had a home of its own, so npm's cache was empty in every run;
+- with the cache filled the first run of a module still took 130 s: the install's request to the
+  registry's advisory service took 112 s, and the second install waited for the lock;
+- an install held at a registry that never answers did *not* stall a turn — a stalled session went
+  with an install that was writing, not with one that was waiting.
+
+**The fix is in the test harness** (`test_real_gemini_clients.py`): npm's cache for every OpenCode
+run is the module's, filled once before the first run (`NPM_CACHE`, `_fill_npm_cache`); the install
+sends no advisory request (`npm_config_audit=false`); and the interface tests wait until OpenCode 1
+has written `package-lock.json` beside both configurations before the first prompt
+(`_until_installed`). The `opencode` fixture now also removes what OpenCode installed beside each
+configuration after a test — tens of megabytes a run, which on a 20 GB disk had ended a run with
+`ENOSPC`. Two rounds of the four interface tests: all green, the first OpenCode 1 test 11 s
+instead of 130 s or a stall. STAB-MGT-25 and -26 take the cache and the advisory switch away; both
+caught. What inside OpenCode stalls on a writing install is not established here.
+
+## The history rewritten, without an operator's names (2026-12-02)
+
+Earlier rounds had written an operator's host, Keycloak groups, realm and directory client, its
+database and Kafka user names, a host prefix and its own name for one of its stages into examples,
+tests, FRDs, ADRs and the DEVLOG — and from there into the public history. The tree was cleaned on
+2026-12-01; this rewrote every commit since the first such name (`git filter-repo`, literal
+replacements and one pattern, the same generic names the tree uses): 808 of 980 commits have new
+hashes, authors and dates are unchanged, all 20 tags moved with their commits and kept their
+annotations, and the tree of the branch on top is byte for byte the tree it was. Fifteen hashes
+cited in documents were updated to the rewritten commits.
+
+Two consequences outlive it. A clone made before 2026-12-02 shares no history with the repository
+any more: re-clone, do not pull. And the images of `v0.1.0` to `v0.1.18` still name their old
+commit in `org.opencontainers.image.revision` and in `process_started` — the tag of the same
+version names the rewritten one, which differs only in the replaced names.
+
+## The installation's YAML, rendered inside the stack (2026-12-01)
+
+An operator's ticket on v0.1.18: a CI server deploys with `docker compose` against a remote Docker
+daemon, and wanted no `.env` in its repository and no tooling of its own that re-implements AIRA's
+naming rules. FRD-158, ADR-0057. The owner added a section for variables written as they are named.
+
+**What was built.** The rendering rules moved into `aira_common` (`aira_common.config` is a package
+now; `aira_common.envfile` is the one grammar), so both images carry them and
+`python -m aira_common.config render --to FILE --check` writes the environment file in a one-shot
+`config` service. The gateway's and Management's package `__init__` load `AIRA_ENV_FILE` before any
+module of theirs runs; the healthcheck loads it; the console's `05-aira-env-file.envsh` takes its
+`AIRA_*` variables. New in the YAML: `x_` sections render nothing, `env:` names variables as they
+are written. `deploy/compose/docker-compose.config-service.yml` is the example.
+
+**Measured before it was designed: Compose does not apply a file on its own.** On a scratch project
+(Alpine, a one-shot writing a file, two long-running readers): a changed one-shot definition
+re-runs the one-shot, and a reader whose definition did not change keeps running on the old file —
+it would read the new one at the next reboot. With `depends_on: {restart: true}` the reader is
+restarted, but Compose *stops* it before the one-shot runs: a refused configuration left it
+`Exited (137)`. With `docker compose run --rm config` first, a refusal (gateway's or Management's)
+left the reader running and the file unchanged, and the following `up` restarted it on the new
+file — and restarted nothing when nothing changed. That is the documented sequence.
+
+**Found on the way.**
+- *Each image carries one plane*, so the ticket's "check both planes" is two checks: `render --check`
+  asks the gateway in the gateway's image, `check` asks Management in Management's
+  (`config-check`), and `config` waits for it. The credential list the renderer refuses by is written
+  down in `aira_common.config.credentials` and held to both settings classes both ways.
+- *A named volume is root's*, and the services run as `aira`: both Python images now create
+  `/run/aira` as `aira`'s, which a fresh volume copies, owner included.
+- *Values in log lines*: PyYAML's own message quotes the line it stopped at, and a finding's
+  sentence quotes an issuer or a group path. Refusals name the line and column; a finding's
+  sentence has every value replaced by its variable's name. A test runs a production YAML with
+  plaintext addresses through `check` and finds none of them in any line.
+- *A relative bind mount against a remote daemon* names the CI agent's path on the host, where Docker
+  creates an empty directory: the overlay mounts no file of the checkout, and the secret-id is an
+  absolute host path.
+- *The probe* now starts with no configuration and takes the values on stdin after the interpreter
+  started, as a process takes its file: `PYTHONHOME=/nowhere` in a YAML would have stopped the
+  probe's interpreter and changes no service.
+- *A trailing backslash* looked lost in the console's reader; it was the test's own probe, whose
+  summary line ran into the first variable on stdout.
+- *The load test's upstream double* runs from the gateway's image, so the test that starts every
+  command of every Compose file with a missing file met it; it is named as no AIRA process.
+
+**Live, on images built from the branch** (FRD-158 §12): all nine of the ticket's acceptance items,
+on a throwaway stack beside a running one — rendered, checked by both images, every process on the
+digest `config` wrote, Management on its own database, the console's issuer from the YAML, two
+refused YAMLs leaving the same containers and the same file, a changed YAML restarting every
+service on the new digest, a restart without `config`, and a missing file refused with its path.
+
+**`make ci`:** lint and both type checks green, 9218 Python tests passed (coverage 97.3 %), the
+console's 72 test files green — and two failed: the OpenCode 1 budget-plugin tests in
+`test_real_gemini_clients.py`. They fail on `main` (v0.1.18) as well, on an idle machine. OpenCode
+runs the mock's call of its first tool, `bash`, with the prompt as its working directory, and now
+ends the turn at the `FileSystem.access` error instead of handing the tool's error back — so the
+mock's last word never comes. Root-caused the next day: OpenCode's own install at every start
+(*OpenCode 1's own install*, above).
+
+**Not built.** Per-plane database names as settings, which would let the YAML say what the overlay's
+`AIRA_POSTGRES_DB: aira_mgmt` says today (ADR-0057, follow-up).
+
+---
+
 ## The caller's address behind proxies: one rule, named proxies, both planes (2026-11-27)
 
-A ticket from a test installation on v0.1.17, priority high: every line, audit row and failed-sign-in bucket
-named `172.18.0.0/24` — a Docker-internal proxy — instead of the workstation. The gateway recorded
-the connection unless `AIRA_TRUST_FORWARDED_FOR` was on; Management always read the
-`AIRA_TRUSTED_PROXY_HOPS`-th entry from the right, defaulting to one, and was never handed the
+A ticket from a test installation on v0.1.17, priority high: every line, audit row and
+failed-sign-in bucket named `172.18.0.0/24` — a Docker-internal proxy — instead of the workstation.
+The gateway recorded the connection unless `AIRA_TRUST_FORWARDED_FOR` was on; Management always read
+the `AIRA_TRUSTED_PROXY_HOPS`-th entry from the right, defaulting to one, and was never handed the
 count by Compose. And no count could be right: through the console a request passes the platform's
 proxy and nginx, straight to the API only the proxy. So every console user shared one address and
 one bucket of the failed-sign-in bound, which one wrong credential emptied for all of them.
@@ -39,7 +149,8 @@ recorded `10.1.2.3`, the workstation the request named; a container nobody named
 Docker's addresses, one warning each; `AIRA_TRUSTED_PROXY_HOPS=2` wrote `setting_retired`. Tests for
 both paths on both planes — access line, audit row, the bound — and for the forgery; mutations
 XFF-1 to XFF-20, and W2, GS-43, DA-14, FXM-M1-5, FXM-M1-9 and DTR15 re-anchored onto the new rule;
-all caught. FRD-156. Nothing changes on a test installation until `AIRA_TRUSTED_PROXIES` is set there.
+all caught. FRD-156. Nothing changes on a test installation until `AIRA_TRUSTED_PROXIES` is set
+there.
 
 ## Every image says which release it is (2026-11-27)
 
@@ -70,10 +181,10 @@ for the three workspace packages: changing it per release would change the lock 
 
 ## Management's routes in the log as patterns, spelled as the gateway's (2026-11-27)
 
-A ticket from a test installation on v0.1.17: Management's `http_request` lines named the route as the Django
-router's regular expression — `api/v1/use-cases/(?P<slug>[^/.]+)/groups/$` — and a `path()` route
-without its leading slash, while the gateway wrote `/v1beta/usage/{use_case}`. A log store's query
-by route needed two spellings and an escape for every bracket.
+A ticket from a test installation on v0.1.17: Management's `http_request` lines named the route as
+the Django router's regular expression — `api/v1/use-cases/(?P<slug>[^/.]+)/groups/$` — and a
+`path()` route without its leading slash, while the gateway wrote `/v1beta/usage/{use_case}`. A log
+store's query by route needed two spellings and an escape for every bracket.
 
 Every line that carries a route now writes the pattern: parameters as `{name}`, a leading `/`, the
 anchors, escapes and the format suffix's optional slash gone — `/api/v1/use-cases/{slug}/groups/`,
@@ -376,13 +487,14 @@ had named a vulnerability report a non-goal: the documents were attached to ever
 
 ## Every event a structured line, and each line safe to send (2026-11-25)
 
-The owner connected a test installation's OTLP export to Graylog — logs over gRPC, no traces — and filed tickets
-from what the log store showed and did not show; the SIEM team, beside it, needed more data rather
-than less. What the log store saw: almost nothing at idle while `docker compose logs` scrolled; no
-service start or stop; no `vault_*` line and no `pseudonym_key_per_process` warning; no line saying
-who added whom to a use case; seven `directory.search` lines for one search, each with the letters
-typed so far in plain text; and the consumer killed with `137` on every stop. What the SIEM saw: no
-request at all — the record of a request was a span and a database row, and traces were off.
+The owner connected a test installation's OTLP export to Graylog — logs over gRPC, no traces — and
+filed tickets from what the log store showed and did not show; the SIEM team, beside it, needed more
+data rather than less. What the log store saw: almost nothing at idle while `docker compose logs`
+scrolled; no service start or stop; no `vault_*` line and no `pseudonym_key_per_process` warning; no
+line saying who added whom to a use case; seven `directory.search` lines for one search, each with
+the letters typed so far in plain text; and the consumer killed with `137` on every stop. What the
+SIEM saw: no request at all — the record of a request was a span and a database row, and traces were
+off.
 
 **What changed** (`FRD-631`, `FRD-632`, `ADR-0054`):
 
@@ -455,14 +567,14 @@ request at all — the record of a request was a span and a database row, and tr
 **Measured.** `make ci` green on the first commit (8738 Python tests, 1845 console specs, 97.27 %
 coverage) and on the last (8770 and 1853, 97.29 %); the commits between ran the suites their change
 touches. 57 new mutations (`LG-1`–`LG-47`, `CH-1`–`CH-10`) and 16 moved or re-anchored, all caught
-on the final tree. Live, on a stack of its own built from the branch — as in CI and on a test installation, no
-Vault and no pseudonym key; the export on, to the stack's collector:
+on the final tree. Live, on a stack of its own built from the branch — as in CI and on a test
+installation, no Vault and no pseudonym key; the export on, to the stack's collector:
 
 - every process's `process_started` and key warning arrived, the two migration containers'
   `migrations_applied` (60 and 85 revisions) with them;
-- `docker stop` ended the consumer in 0.36 s with exit code 0 and `worker_stopped` (a test installation: 10 s,
-  137), the relay and the retention sweep in under 5 s; with the consumer frozen, so that SIGTERM
-  never reached it, the new live test failed with 137, as it must;
+- `docker stop` ended the consumer in 0.36 s with exit code 0 and `worker_stopped` (a test
+  installation: 10 s, 137), the relay and the retention sweep in under 5 s; with the consumer
+  frozen, so that SIGTERM never reached it, the new live test failed with 137, as it must;
 - the integration suite: 1112 passed, 16 skipped, one failed — `test_b11` expected a finding to
   name the whole address, which it no longer does (34 min); the browser suite: 185 passed, 1
   skipped, without retries (8 min), the history's two specs among them;
@@ -549,7 +661,7 @@ touched `tests/integration/` or `e2e/`. The fixes were proven on SQLite with psy
 against a PostgreSQL 17 container and in soak runs, and the directory change against a throwaway
 Keycloak — nothing a later change would have to pass.
 
-**What the live layers hold now**, each test seen failing against a stack built from `f25e405b`, the
+**What the live layers hold now**, each test seen failing against a stack built from `e0829cce`, the
 code before the fixes, for the defect it is named after:
 
 - *A database restart* (`test_what_a_database_restart_costs.py`): the stack's PostgreSQL restarted
@@ -623,12 +735,12 @@ CI's order:
 
 ## The directory account may live in another realm than the one it reads (2026-11-18)
 
-An integration ticket from a test installation: adding members to a use case, the console found no groups and
-no people, and no custom role could be bound to a group. That installation keeps its
+An integration ticket from a test installation: adding members to a use case, the console found no
+groups and no people, and no custom role could be bound to a group. That installation keeps its
 administrative service accounts in Keycloak's `master` realm and gives them `view-users` and
 `query-groups` on its realm `staging` through `master`'s `staging-realm` client. `KeycloakDirectory`
-asked for the token in the realm it reads, the issuer's, which has no such client: `401
-invalid_client`. The search then fell back to Management's own answer, and no log line said so.
+asked for the token in the realm it reads, the issuer's, which has no such client:
+`401 invalid_client`. The search then fell back to Management's own answer, and no log line said so.
 
 `AIRA_DIRECTORY_TOKEN_REALM` names where the account obtains its token (`FRD-209` §3.1, FR-9).
 Unset, it is the issuer's realm, so nothing changes where it is not set, and every lookup reads the
@@ -640,13 +752,13 @@ deployment. A search that falls back logs `directory.unavailable` at warning wit
 realm asked and the status — `token`, `staging`, `401` there — and never the account or its secret:
 the ticket's optional follow-up.
 
-**Measured against a real Keycloak 26.1.5** — a throwaway container under `/auth` like a test installation's,
-with realm `staging` and a client `aira-directory-staging` in `master` holding `staging-realm` →
-`view-users`, `query-groups` — driving the real client, Management's endpoint and the gateway's
-notifier, nine checks:
+**Measured against a real Keycloak 26.1.5** — a throwaway container under `/auth` like a test
+installation's, with realm `staging` and a client `aira-directory-staging` in `master` holding
+`staging-realm` → `view-users`, `query-groups` — driving the real client, Management's endpoint and
+the gateway's notifier, nine checks:
 - without the setting, `staging`'s token endpoint answers `401 invalid_client`, the endpoint
   answers `source: local` with nothing, and the warning reads `token`, `staging`, `401`;
-- with `master`, the endpoint answers `source: keycloak` with the three `aira-test-*` groups, and the
+- with `master`, the endpoint answers `source: keycloak` with the three groups of that stage, and the
   exact username, a group by its path and a group's members come from `staging`, for the gateway's
   notifier as well;
 - the `master` token reads `staging`'s users and groups, lists `staging`'s clients as an empty
@@ -674,7 +786,7 @@ access and names nothing, and the log line now carries the status.
 A stability review on 2026-11-15 found the system correct in normal operation and not robust
 against faults of its environment: a database restart, a Redis blip, an identity provider that
 hangs, a deploy while answers stream. It reported three High findings, 23 Medium and about thirty
-Low, each with a proof that failed on `4689a279`. The owner asked for the fixes. They were made in
+Low, each with a proof that failed on `eeae4e7f`. The owner asked for the fixes. They were made in
 eight areas side by side, each finding with a regression test seen failing on the old code and a
 mutation that puts the defect back: **162 new mutations, 2697 in all**. Nothing changes the
 infrastructure. Two migrations of the planes' own widen columns PostgreSQL alters in its catalogue
@@ -794,9 +906,9 @@ without rewriting a row: gateway `0060` (`request_logs.provider` and `.region` t
 ## The documents read against the code: what is there, how it runs, what is missing (2026-11-10)
 
 The owner asked for documentation that says what is built, how to get it running and what is still
-missing. Fifty-four rounds had landed since the last such pass (`36b5c2c8`), each keeping the
+missing. Fifty-four rounds had landed since the last such pass (`b1a713eb`), each keeping the
 document it worked on. Every reader document, the config examples' comments, the planning
-documents and the README were read claim by claim against the code at `ba3fda4d`. No behaviour
+documents and the README were read claim by claim against the code at `9c7ab0bd`. No behaviour
 changed. Outside the documents only comments moved; two tools' printed hints now name the console's
 **Requests** tab, `make showcase` prints its base URLs with `/uc/<slug>` instead of telling a key's
 client it needs nothing else, and the standalone example names the directory client its stack
@@ -838,7 +950,7 @@ mode, mail, ranking, the technical record or the stream deadline.
   key that needs no selector sends one through its helper;
 - the UI audit records detail reads.
 
-**Restored.** `bd538163`, the squash of `f5518ed5` under the same title, removed exactly what that
+**Restored.** `58bdae8a`, the squash of `8aac80d7` under the same title, removed exactly what that
 commit added: two sentences of the Keycloak federation runbook and the entry *The Keycloak half of
 federation, run against a real Keycloak (2026-10-18)* below. Both are back.
 
@@ -2423,7 +2535,7 @@ describes as per request now is per request whatever the caller sends.
 
 ## CI: two stacks instead of one, and two browser tests that raced their own page (2026-10-14)
 
-The last run on `main` (`bdd94554`) was cancelled, not failed: the stack job reached its 40-minute
+The last run on `main` (`fe392f87`) was cancelled, not failed: the stack job reached its 40-minute
 limit at 40.1 minutes with every step green. The run before passed in 38.8. The integration suite
 took 22 to 24 minutes of that, the browser suite 10.6, starting the stack about 3, and the Windows
 sign-on (`FRD-140`), added the day before, the last 1.9.
@@ -3600,7 +3712,7 @@ annotation, which is honestly about this repository and skips where that tag is 
 **What the failed run does say is that the release fix works.** "The tag says what the release is"
 passed on the `v0.1.2` run: rule 1 now really runs in CI, against a restored tag object. `publish`
 was skipped, so `v0.1.2` has no images and no release page, and its tag sits on the remote at
-`4cac4e7`. That is `ADR-0030`'s accepted cost arriving in a shape nobody had pictured: **the gate
+`519b3cc`. That is `ADR-0030`'s accepted cost arriving in a shape nobody had pictured: **the gate
 that refuses need not be the description.** The annotation was exactly right and the suite said no,
 and because the fix is a new commit the number is spent either way — the documented recovery, tag
 the next patch and carry the same words over, is the right one here too.
@@ -3609,7 +3721,7 @@ the next patch and carry the same words over, is the right one here too.
 
 ## A release published a commit message, and nothing failed (2026-10-11)
 
-`v0.1.1` went out. Its GitHub Release page carries `def905f`'s **commit message** as the release
+`v0.1.1` went out. Its GitHub Release page carries `9ddcc52`'s **commit message** as the release
 notes and `fix(tests): wait for the rows a request makes, not for one` as its title. The annotated
 tag on the remote held the real description — *"The same gateway as v0.1.0, described for the first
 time"* — the whole time.
@@ -4691,10 +4803,10 @@ RS1 was re-anchored and RS4 added; both are caught.
 
 ## A stage in every topic name, and a Redis leader that moves (2026-09-14)
 
-Operations prepared a test installation and asked two things. Kafka runs as a development and a production
-cluster, so several stages share one: should AIRA's topics carry the stage? Redis runs as Redis
-Sentinel: can AIRA's client follow a leader that moves? Neither was possible, and `FRD-623` builds
-both.
+Operations prepared a test installation and asked two things. Kafka runs as a development and a
+production cluster, so several stages share one: should AIRA's topics carry the stage? Redis runs as
+Redis Sentinel: can AIRA's client follow a leader that moves? Neither was possible, and `FRD-623`
+builds both.
 
 **Kafka.** `AIRA_KAFKA_STAGE` names every configuration topic `aira.<stage>.<entity>` and the
 gateway's consumer group `aira-gateway.<stage>`. Empty keeps today's names.
@@ -5239,7 +5351,7 @@ contents, wrong types, out-of-range values, unknown and unreleased models. About
 calls; the recorded cost was 0.0006 in the catalogue's currency.
 
 **Generation held on both surfaces; embeddings did not work at all.** Eight defects in total, none
-introduced by the refactoring above — the code at `ce8313e` is identical at every site:
+introduced by the refactoring above — the code at `cf6095f` is identical at every site:
 
 1. *Vertex embeddings used another API's verbs.* The adapter sent the Generative Language API's
    `embedContent`/`batchEmbedContents`; Vertex answers an API key with 401 for the first and 404
@@ -5340,7 +5452,7 @@ property anchored in its files**: moving code moves the anchors in `tools/mutati
 each group re-pointed its entries and then broke each property on purpose to show a test still
 notices. Every one of those runs reported every property caught.
 
-**Measured, `ce8313e` → this entry** (non-migration sources):
+**Measured, `cf6095f` → this entry** (non-migration sources):
 
 | | lines | files | code share | largest file |
 |---|---|---|---|---|
@@ -6548,7 +6660,7 @@ Driven on the running stack: 11 request spans and their upstream calls on the pa
 ### Two documents were saying something false about exactly this
 
 `FRD-615` §8 and `FRD-616` §1 both stated that **AIRA's own log lines are not exported** — structlog
-writing past the standard library. True when written; `f49bd2c` added `forward_to_stdlib` and fixed
+writing past the standard library. True when written; `c4e5746` added `forward_to_stdlib` and fixed
 it, and neither document was updated. So the two places a reader goes to ask *what would a SIEM
 actually receive* answered *a performance feed*, while `pipeline_applied` was arriving on the
 forwarding leg the whole time — 4 of 45 log records, measured.
@@ -7124,7 +7236,7 @@ Reported: *why is the showcase suddenly talking to localhost, and when I rebuild
 ### What was actually happening
 
 `AIRA_BIND_HOST=127.0.0.1` has been in `deploy/compose/.env.example` since long before this week
-and I did not touch it (`git diff 3d24bf5..HEAD` on that file names no such line). What made it
+and I did not touch it (`git diff 43153a0..HEAD` on that file names no such line). What made it
 visible: the live `deploy/compose/.env` sets **`AIRA_BIND_HOST` twice** — `127.0.0.1` on line 10,
 from the shipped example, and `0.0.0.0` on line 123, appended later so the stack could be reached
 from another machine. Compose takes the second. Rebuilding `.env` from the example takes the
@@ -13496,7 +13608,7 @@ fails if they disagree again, because a stakeholder walkthrough is the worst pla
 **3. A `500` on the first screen a walkthrough opens.** Clicking any use case as `admin` returned
 `500` from `/v1beta/usage/<slug>`: `BudgetService.usage()` passed **the reader** as the caller for
 every budget row, so a `member` row naming anybody else resolved to no scope and `_scope_key`'s
-assertion fired. A regression from the per-head scope work earlier the same day (`744337f`), and
+assertion fired. A regression from the per-head scope work earlier the same day (`158f28f`), and
 the distinction it missed is the whole point of that feature: `each_member` is one counter *per
 reader* and depends on who is asking; a `member` row **names its own subject** and does not. The
 assertion was right to exist — it is an invariant of the *reservation* path — and asking a reading

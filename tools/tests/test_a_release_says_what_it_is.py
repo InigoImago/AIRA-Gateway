@@ -290,7 +290,7 @@ def test_a_lightweight_tag_is_not_mistaken_for_an_annotated_one(scratch: Path) -
     commit's message**. A commit message has a subject, has a body, and says something — so it
     passed rules 2, 3 and 4, and rule 1 was never reached.
 
-    What that cost: `v0.1.1` was published on 2026-10-11 with `def905f`'s commit message as its
+    What that cost: `v0.1.1` was published on 2026-10-11 with `9ddcc52`'s commit message as its
     release notes and `fix(tests): wait for the rows a request makes, not for one` as its title,
     while the annotated tag on the remote carried the real description the whole time. The release
     job had been handed a flattened tag by `actions/checkout` and had no way to notice.

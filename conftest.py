@@ -68,6 +68,11 @@ from aira_common.config import BaseAiraSettings
 # import — and "too late" here means the file is read once and the whole session inherits it.
 BaseAiraSettings.model_config["env_file"] = None
 
+# `AIRA_ENV_FILE` names a file the gateway's and Management's packages load into the environment
+# when they are first imported (`FRD-158`) — during collection, before any fixture below runs. A
+# shell that exported it would hand a deployment's configuration to the suite, so it goes first.
+os.environ.pop("AIRA_ENV_FILE", None)
+
 # An export attempt in the hermetic suite must not be allowed to take time. Nothing is listening on
 # the endpoint the telemetry tests name, and connection-refused is instant — but the OTLP exporter
 # then **retries with exponential backoff**, which is where the seconds go: measured at 7.6 s for
@@ -100,6 +105,7 @@ def _how_lines_are_written_until_a_process_says_otherwise() -> Iterator[None]:
     and Management's settings set (`FRD-627` FR-14, `FRD-631`). A test that builds an application
     would otherwise decide what every later test's lines say — a key pseudonymised in a test that
     never asked for strict data mode."""
+    from aira_common import envfile
     from aira_common.addresses import DEFAULT_MODE, configure_addresses
     from aira_common.logging import process_named
     from aira_common.logging.refusals import forget_sources_for_tests
@@ -112,6 +118,8 @@ def _how_lines_are_written_until_a_process_says_otherwise() -> Iterator[None]:
         configure_addresses(DEFAULT_MODE)
         process_named(None)
         forget_sources_for_tests()
+        # What a test loaded is not what the next test's process started with.
+        envfile.forget_for_tests()
 
     neutral()
     yield

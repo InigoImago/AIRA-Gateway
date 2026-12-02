@@ -70,6 +70,13 @@ NOT_SETTINGS = {
     # is a stranger thing to leave out of a configuration reference than a port.
     "AIRA_VERSION",
     "AIRA_IMAGE_REGISTRY",
+    # How an installation's YAML reaches the stack (`FRD-158`): the file a process loads, the YAML
+    # the `config` service renders, and where the host keeps the secret-id. The renderer refuses
+    # the first three inside the YAML; none is a field of a settings class.
+    "AIRA_ENV_FILE",
+    "AIRA_CONFIG_YAML",
+    "AIRA_CONFIG_YAML_B64",
+    "AIRA_VAULT_SECRET_ID_ON_HOST",
     "AIRA_IMAGE_TAG",
     "AIRA_PULL_POLICY",
     # Read by `tools/demo_history.py` alone, which builds the showcase's usage history (`FRD-626`

@@ -30,6 +30,10 @@ Which list to ask for:
   the three application images **from the registry** instead of building them, and the one that
   runs them against infrastructure somebody else provides (`FRD-138`). Overlays, not files of
   their own: each entry in them re-points a service `APPS` already defines.
+- `CONFIGURED_RELEASE` — the published images against infrastructure somebody else provides,
+  configured by the installation's YAML alone: the one-shot `config` service renders it inside the
+  stack, and every process loads the file it writes (`FRD-158`). The alternative to
+  `INTEGRATED_RELEASE` for a deployment that keeps no `.env`.
 
 Read a file with `load()` rather than `yaml.safe_load`, which raises on the two tags an overlay
 needs — `!reset` and `!override`.
@@ -47,6 +51,7 @@ APPS = COMPOSE_DIR / "docker-compose.apps.yml"
 SHOWCASE_ONLY = COMPOSE_DIR / "docker-compose.showcase.yml"
 RELEASE_ONLY = COMPOSE_DIR / "docker-compose.release.yml"
 EXTERNAL_ONLY = COMPOSE_DIR / "docker-compose.external.yml"
+CONFIG_SERVICE_ONLY = COMPOSE_DIR / "docker-compose.config-service.yml"
 
 #: What a real deployment runs.
 CORE: tuple[Path, ...] = (INFRA, APPS)
@@ -80,6 +85,7 @@ INTEGRATED: tuple[Path, ...] = (APPS, EXTERNAL_ONLY)
 #: The same, running published images rather than a build of this checkout: the shape
 #: `docs/deployment/integrated.md` §5a describes.
 INTEGRATED_RELEASE: tuple[Path, ...] = (APPS, EXTERNAL_ONLY, RELEASE_ONLY)
+CONFIGURED_RELEASE: tuple[Path, ...] = (APPS, RELEASE_ONLY, CONFIG_SERVICE_ONLY)
 
 #: **There is no fourth file.** There was one — `docker-compose.lab.yml`, an overlay for trying a
 #: second telemetry destination alongside the stack, kept out of every list above so that an

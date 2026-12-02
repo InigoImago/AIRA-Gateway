@@ -124,6 +124,8 @@ it was written. When a process stops, it hands over what is still queued before 
 | `client_address` | str | as it is | How a process reads a caller's address: `peer`, or `forwarded` through its proxies. |
 | `clock_skew_seconds` | float | as it is | The clock skew a token check tolerates. |
 | `commit` | str | as it is | The commit a process's image was built from, as its image says. |
+| `config_sha256` | str | as it is | The SHA-256 of an installation's YAML, as it was read. |
+| `config_source` | str | as it is | Where an installation's YAML was read from: a file's path, or the variable that held it (AIRA_CONFIG_YAML_B64, AIRA_CONFIG_YAML). |
 | `constraint` | str | as it is | The database constraint an error names; never the values. |
 | `cost_nanos` | int | as it is | What a request cost, in nano-units of the currency. |
 | `count` | int | as it is | How many. |
@@ -135,6 +137,10 @@ it was written. When a process stops, it hands over what is still queued before 
 | `detail` | str | as it is | A sentence about what happened, written by AIRA. |
 | `dropped` | int | as it is | How many were dropped. |
 | `duration_ms` | float | as it is | How long it took, in milliseconds. |
+| `env_file` | str | as it is | The environment file a process loaded at its start (AIRA_ENV_FILE), or the one a configuration was rendered to. |
+| `env_file_changed` | bool | as it is | Whether rendering a configuration changed the environment file it wrote. |
+| `env_file_overridden` | list | as it is | The variables an environment file sets that the process's own environment already held, and kept. |
+| `env_file_sha256` | str | as it is | The SHA-256 of an environment file, as read or written. |
 | `environment` | str | as it is | The installation's stage: AIRA_ENVIRONMENT. |
 | `error` | str | as it is | What failed, as AIRA describes it — a database's detail with the values is cut. An unexpected error's own message is written only at AIRA_LOG_LEVEL=DEBUG. |
 | `error_at` | str | as it is | Where an error was raised: module, line and function. |
@@ -205,7 +211,7 @@ it was written. When a process stops, it hands over what is still queued before 
 | `person` | str | a pseudonym under strict data mode | Whom it is about: a member added or removed, a key's owner. |
 | `plane` | str | as it is | Which plane: gateway or management. |
 | `port` | int | as it is | A port. |
-| `process` | str | as it is | Which process of a plane wrote the line: api, consumer, retention, relay, migrate, or the Django command that was run. |
+| `process` | str | as it is | Which process of a plane wrote the line: api, consumer, retention, relay, migrate, config, or the Django command that was run. |
 | `protocol` | str | as it is | A Kafka security protocol. |
 | `provider` | str | as it is | Which upstream platform served a request. |
 | `pseudonym_key` | str | as it is | Whether pseudonyms are stable (installation) or differ per process (process). |
@@ -238,6 +244,7 @@ it was written. When a process stops, it hands over what is still queued before 
 | `secret_id_source` | str | as it is | Where the Vault secret id was read from. |
 | `service` | str | as it is | Which AIRA process: its AIRA_APP_NAME. |
 | `setting` | str | as it is | A setting a line is about, by its variable's name. |
+| `settings` | list | as it is | The settings a finding is about, by their variables' names; never their values. |
 | `settled` | bool | as it is | Whether a budget reservation was settled. |
 | `shown` | int | as it is | How many items of a batch are shown. |
 | `signal` | str | as it is | An OTLP signal: traces, metrics or logs. |
@@ -283,6 +290,7 @@ it was written. When a process stops, it hands over what is still queued before 
 | `user` | str | as it is | The database account a service connects as. |
 | `username` | str | a pseudonym under strict data mode | A person's username. |
 | `value` | str | as it is | A configuration value AIRA did not recognise. |
+| `variables` | list | as it is | The names of the variables a configuration sets or a line is about; never values. |
 | `vendor` | str | as it is | A database vendor. |
 | `version` | str | as it is | The release a process runs, as its image says: `0.1.18`; `0.0.0+local` for no release. |
 | `why` | str | as it is | Why, as AIRA says it. |

@@ -130,7 +130,7 @@ Container Registry under that version, once every quality gate has passed on the
 - **FR-16** Whatever reads the tag asks Git for the **object type first**, and a ref that is not a
   tag object has no annotation. `%(contents)` of a ref pointing at a commit is *the commit's
   message*, which has a subject, has a body, and says something — so it passes every other rule.
-  **This is the defect that published `v0.1.1` with `def905f`'s commit message**; see §6.
+  **This is the defect that published `v0.1.1` with `9ddcc52`'s commit message**; see §6.
 - **FR-17** The release job **restores the annotated tag object** before anything reads it, and
   asserts that it is one. `actions/checkout` creates `refs/tags/<name>` pointing at the commit it
   checked out, so the tag object is not in the clone at all. Both release jobs do it, because a
@@ -200,7 +200,7 @@ cheap to fix, and only while nobody is waiting yet.
   with the tag it came from. A real wart; the alternative is notes in a file, which is a second
   source of truth and is what `ADR-0029` refused.
 - **`v0.1.1`'s published Release still carries the wrong text**, and this is that wart being paid.
-  The run published `def905f`'s commit message as the notes and `fix(tests): wait for the rows a
+  The run published `9ddcc52`'s commit message as the notes and `fix(tests): wait for the rows a
   request makes, not for one` as the title, because the ref the job was handed was a lightweight
   tag at the commit and `%(contents)` of such a ref is the commit's message (FR-16, FR-17). The
   **tag on the remote was right all along**, so the correct body is recoverable —

@@ -1,0 +1,106 @@
+#!/bin/sh
+# Take the console's settings from the installation's environment file, when one is named.
+#
+# `AIRA_ENV_FILE` names the file a deployment's one-shot `config` service rendered from the
+# installation's YAML into a volume every service mounts. Every AIRA process loads it at its start;
+# this is the console's half, and it runs before `10-aira-runtime-config.envsh` writes the runtime
+# configuration and before the templates are rendered — so `AIRA_OIDC_ISSUER`, `AIRA_OIDC_CLIENT_ID`,
+# `AIRA_TRACE_URL` and `AIRA_CSP_CONNECT_SRC` can come from the same YAML as everything else.
+#
+# - **The environment wins.** A variable the container was started with is kept, even empty, as
+#   every AIRA process keeps it; so is what the image sets itself (the upstreams, the resolver).
+# - **`AIRA_*` only.** The entrypoint reads `NGINX_*`, and the template step substitutes every
+#   variable it is handed: a file that also holds `SSL_CERT_FILE` or `HTTPS_PROXY` for the Python
+#   processes has nothing to say to nginx.
+# - **Nothing is evaluated.** The file is read by the grammar the renderer writes — bare, '…', or
+#   "…" with its escapes spelled out — and each value is assigned as it stands: `$(…)` stays text.
+# - **A file the Python processes would refuse is refused here too** — a line that is not
+#   NAME=value, a name set twice — and so is one that cannot be read: a console started on its
+#   defaults sends browsers to another identity provider, which is worse than no console.
+# - **A value with a line break is not taken, and said.** No variable the console reads holds one.
+#
+# `.envsh` because the entrypoint *sources* it, so an export reaches the steps after it. The
+# entrypoint runs with `set -e`: every command here that may fail is a condition, and a refusal is
+# a sentence followed by `exit 1`, which stops the container with that sentence in its log.
+
+if [ -n "${AIRA_ENV_FILE:-}" ]; then
+    # The grammar of `aira_common.envfile`, in awk: `'` is \047, so the program can sit in quotes.
+    aira_env_program='
+        function refuse(message) {
+            print "aira: AIRA_ENV_FILE " FILENAME ": " message > "/dev/stderr"
+            refused = 1
+            exit 1
+        }
+        function unquoted(raw,    n, inner, out, i, c, d) {
+            n = length(raw)
+            if (n >= 2 && substr(raw, 1, 1) == "\047" && substr(raw, n, 1) == "\047") {
+                inner = substr(raw, 2, n - 2)
+                gsub(/\\\047/, "\047", inner)
+                return inner
+            }
+            if (n >= 2 && substr(raw, 1, 1) == "\"" && substr(raw, n, 1) == "\"") {
+                inner = substr(raw, 2, n - 2)
+                n = length(inner)
+                out = ""
+                for (i = 1; i <= n; i++) {
+                    c = substr(inner, i, 1)
+                    if (c == "\\" && i < n) {
+                        d = substr(inner, i + 1, 1)
+                        if (d == "\\" || d == "\"" || d == "$") { out = out d; i++; continue }
+                        if (d == "n") { out = out "\n"; i++; continue }
+                        if (d == "r") { out = out "\r"; i++; continue }
+                        if (d == "t") { out = out "\t"; i++; continue }
+                    }
+                    if (c == "$" && i < n && substr(inner, i + 1, 1) == "$") {
+                        out = out "$"
+                        i++
+                        continue
+                    }
+                    out = out c
+                }
+                return out
+            }
+            return raw
+        }
+        {
+            sub(/\r$/, "")
+            if ($0 ~ /^[ \t]*$/ || $0 ~ /^[ \t]*#/) next
+            equals = index($0, "=")
+            if (equals == 0) refuse("line " NR " is not NAME=value")
+            name = substr($0, 1, equals - 1)
+            if (name !~ /^[A-Za-z_][A-Za-z0-9_]*$/) refuse("line " NR " does not begin with a variable\047s name")
+            if (name in seen) refuse(name " is set on line " seen[name] " and again on line " NR)
+            seen[name] = NR
+            if (name !~ /^AIRA_/) next
+            if (name in ENVIRON) { kept = kept " " name; next }
+            value = unquoted(substr($0, equals + 1))
+            if (value ~ /[\n\r]/) { broken = broken " " name; next }
+            print name "=" value
+        }
+        END {
+            if (refused) exit 1
+            if (kept != "") print "aira: kept from the environment:" kept > "/dev/stderr"
+            if (broken != "") print "aira: not taken, a line break in the value:" broken > "/dev/stderr"
+        }
+    '
+    if [ ! -f "$AIRA_ENV_FILE" ] || [ ! -r "$AIRA_ENV_FILE" ]; then
+        echo "aira: AIRA_ENV_FILE names $AIRA_ENV_FILE, which cannot be read; the console does not start on its defaults instead" >&2
+        exit 1
+    fi
+    if ! aira_env_pairs=$(awk "$aira_env_program" "$AIRA_ENV_FILE"); then
+        echo "aira: AIRA_ENV_FILE names $AIRA_ENV_FILE, which the console cannot use (said above); it does not start on its defaults instead" >&2
+        exit 1
+    fi
+    aira_env_taken=""
+    while IFS= read -r aira_env_line; do
+        if [ -n "$aira_env_line" ]; then
+            # One word, `NAME=value`, assigned as it stands: nothing in the value is expanded again.
+            export "$aira_env_line"
+            aira_env_taken="$aira_env_taken ${aira_env_line%%=*}"
+        fi
+    done <<EOF
+$aira_env_pairs
+EOF
+    echo "aira: console settings taken from ${AIRA_ENV_FILE}:${aira_env_taken:- none}"
+    unset aira_env_program aira_env_pairs aira_env_line aira_env_taken
+fi

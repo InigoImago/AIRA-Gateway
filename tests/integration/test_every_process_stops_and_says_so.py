@@ -1,12 +1,12 @@
 """Every process stops when Docker tells it to, says so, and writes nothing but JSON lines
 (`FRD-631` FR-2, FR-4).
 
-On a test installation `docker compose stop` ended the relay and the retention sweep with exit code 0 and the
-configuration consumer with 137: as a container's first process it had no SIGTERM handler, so the
-signal was never delivered, Docker waited its ten seconds and killed it. The hermetic suite proves
-the stop against a fake broker; whether the real process, as PID 1 in its image, stops in time is a
-question only the stack answers. So does "only JSON on stdout", which a library writing to stderr
-behind the pipeline's back would break where no unit test looks.
+On a test installation `docker compose stop` ended the relay and the retention sweep with exit code
+0 and the configuration consumer with 137: as a container's first process it had no SIGTERM handler,
+so the signal was never delivered, Docker waited its ten seconds and killed it. The hermetic suite
+proves the stop against a fake broker; whether the real process, as PID 1 in its image, stops in
+time is a question only the stack answers. So does "only JSON on stdout", which a library writing to
+stderr behind the pipeline's back would break where no unit test looks.
 
 Each test starts what it stopped again and waits for it to read healthy before it returns.
 """

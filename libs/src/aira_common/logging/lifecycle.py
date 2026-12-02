@@ -20,6 +20,7 @@ import os
 import time
 from collections.abc import Iterable, Mapping
 
+from aira_common import envfile
 from aira_common.addresses import AddressMode, address_mode, configure_addresses
 from aira_common.build import this_build
 from aira_common.forwarded import RETIRED_SETTINGS, TrustedProxies
@@ -73,10 +74,12 @@ def say_started(
 ) -> None:
     """The line a process writes once it is configured and its export exists — with the release and
     the commit its image says it is (`FRD-157`), so a log store tells from which line on an update
-    ran."""
+    ran, and the environment file it loaded with that file's SHA-256 (`FRD-158`), so it tells which
+    configuration a process ran on — the same digest the `config` service wrote it with."""
     global _started_at
     _started_at = time.monotonic()
     build = this_build()
+    loaded = envfile.loaded()
     _log.info(
         "process_started",
         category=LIFECYCLE,
@@ -94,6 +97,11 @@ def say_started(
         # proxies the installation names — and which.
         client_address="forwarded" if trusted_proxies else "peer",
         trusted_proxies=trusted_proxies.described(),
+        # `null` for a process configured by its environment alone — the `.env` way.
+        env_file=loaded.path if loaded else None,
+        env_file_sha256=loaded.sha256 if loaded else None,
+        # Names only: which of the file's variables this process's own environment decided.
+        env_file_overridden=sorted(loaded.overridden) if loaded else None,
     )
     for setting, replacement in RETIRED_SETTINGS.items():
         if setting in environ:

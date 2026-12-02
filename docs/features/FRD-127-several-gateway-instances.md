@@ -175,7 +175,7 @@ whose only caller was the defect.
 FR-6 is the constraint a rolling update actually imposes, and it is easy to violate without
 noticing. **This repository violated it on 2026-08-16**, which is the honest example to record:
 migration `0035` drops `pipeline_configs.start_model`, and the version before it selects that
-column on every pipeline read. A rolling update from `09d1700` to `3abedde` would leave the old
+column on every pipeline read. A rolling update from `df17e22` to `4f2e284` would leave the old
 instances erroring against the new schema until the last one was replaced.
 
 The rule that avoids it is ordinary and needs writing down here because nothing enforces it today:

@@ -29,64 +29,29 @@ the same failure, found before the deployment instead of during it.
 from __future__ import annotations
 
 import argparse
-import json
-import subprocess
 import sys
 from pathlib import Path
 
 import config_render
 
+from aira_common.config import check as plane_check
+
 ROOT = Path(__file__).resolve().parents[1]
 
-#: One probe per plane: import the settings class, hand back what it refuses. Written as a program
-#: rather than a shared module because it must run with a **clean** environment, and the only
-#: honest way to get one is a process that never had ours. `_env_file=None` for the same reason:
-#: the settings classes read a `.env` in the working directory, and a developer's own would answer
-#: for the deployment, which has none.
-_PROBE = """
-import json, sys
-sys.path[:0] = {paths!r}
-try:
-    from {module} import {settings_class} as S
-    from {checker_module} import unsafe_settings
-    print(json.dumps({{"ok": True, "problems": unsafe_settings(S(_env_file=None))}}))
-except Exception as exc:                      # noqa: BLE001 — the message is the finding
-    print(json.dumps({{"ok": False, "error": f"{{type(exc).__name__}}: {{exc}}"}}))
-"""
-
+#: Where each plane's code is in a checkout. The probe itself — what it imports, how it hands the
+#: environment over, what it says — is `aira_common.config.check`'s, the same one an image runs as
+#: `python -m aira_common.config check` (`FRD-158`); only a checkout needs the paths.
 PLANES = {
-    "gateway": {
-        "paths": [str(ROOT / "gateway" / "src"), str(ROOT / "libs" / "src")],
-        "module": "aira_gateway.config",
-        "settings_class": "GatewaySettings",
-        "checker_module": "aira_gateway.security",
-    },
-    "management": {
-        "paths": [str(ROOT / "management" / "backend" / "src"), str(ROOT / "libs" / "src")],
-        "module": "aira_management.config.app_settings",
-        "settings_class": "ManagementSettings",
-        "checker_module": "aira_management.config.security",
-    },
+    "gateway": [str(ROOT / "gateway" / "src"), str(ROOT / "libs" / "src")],
+    "management": [str(ROOT / "management" / "backend" / "src"), str(ROOT / "libs" / "src")],
 }
 
 
 def _ask(plane: str, environment: dict[str, str]) -> dict[str, object]:
-    spec = PLANES[plane]
-    probe = _PROBE.format(**spec)
-    # `env=` and nothing else: the check is worthless if it inherits a value the deployment
-    # will not have. PATH is kept because a subprocess without one cannot always start. The
-    # probe's `_env_file=None` is the same rule for the one file the settings would read.
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", probe],
-        capture_output=True,
-        text=True,
-        env={**environment, "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"},
-        cwd=str(ROOT),
-        timeout=120,
-    )
-    if result.returncode != 0 or not result.stdout.strip():
-        return {"ok": False, "error": (result.stderr or "no output").strip()[-400:]}
-    return json.loads(result.stdout.splitlines()[-1])
+    # The rendered environment and nothing else: the probe starts with no configuration and takes
+    # this one as a process takes its environment file. The working directory is the checkout's,
+    # and the probe's `_env_file=None` keeps a developer's `.env` there out of the answer.
+    return plane_check.ask(plane, environment, paths=PLANES[plane], cwd=str(ROOT))
 
 
 #: Vault refusing is neither a pass nor the file's fault, so it gets an exit code of its own.

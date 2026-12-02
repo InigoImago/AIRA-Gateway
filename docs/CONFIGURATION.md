@@ -8,7 +8,9 @@ collector read — say so where they appear. The defaults below are the ones in 
 the values a process uses when nothing sets them. Both services also read the same variable names
 from **Vault** when one is configured, and Vault **wins** over the environment
 ([§7](#7-secrets-from-vault)). Below the environment, each process also reads a `.env` file in its
-working directory, which is how a service run from source picks one up.
+working directory, which is how a service run from source picks one up. A deployment may instead
+name a file in `AIRA_ENV_FILE` that every process loads into its environment at its start, under
+what the process was started with ([§5c](#5c-the-installations-file-rendered-inside-the-stack)).
 
 **The Compose stack passes defaults of its own** where the code's suits only a process run from
 source on the host, and where the development realm needs one: `AIRA_POSTGRES_HOST=postgres`,
@@ -34,6 +36,7 @@ gateway's database alone.
 | [5 Frontend](#5-frontend)                                     | the console's container, configured at start   |
 | [5a Collector](#5a-the-collector-and-a-second-destination)    | what arrives, and a second destination         |
 | [5b Images](#5b-which-images-a-deployment-runs-compose-only)  | which version a deployment runs                |
+| [5c The YAML in the stack](#5c-the-installations-file-rendered-inside-the-stack) | no `.env`: the environment file every process loads |
 | [6 Missing pieces](#6-what-happens-when-something-is-missing) | degradation, decided                           |
 | [7 Vault](#7-secrets-from-vault)                              |                                                |
 | [8 Safe defaults](#8-what-refuses-to-boot)                    | what refuses to boot                           |
@@ -613,6 +616,58 @@ The addresses an integrated deployment must supply — `AIRA_POSTGRES_HOST`,
 What `docker-compose.external.yml` changes is only that they become **required**: their defaults one
 file down name the containers of the stack this repository ships beside, which resolve to nothing in
 a deployment. See [`deployment/integrated.md` §5a](deployment/integrated.md#5a-running-the-published-images-against-your-infrastructure).
+
+---
+
+## 5c. The installation's file, rendered inside the stack
+
+A deployment can hand the stack its YAML instead of a rendered `.env`: a one-shot `config` service
+renders it into a file in a volume, and every process reads that file when it starts
+(`deploy/compose/docker-compose.config-service.yml`,
+[`deployment/integrated.md` §5b](deployment/integrated.md#5b-no-env-anywhere-the-yaml-rendered-inside-the-stack)).
+These variables make that work. None is a setting, and none may be set inside the YAML — the
+renderer refuses each, because they are how the configuration is found.
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `AIRA_ENV_FILE` | every process of the gateway's and Management's images, the healthcheck, and the console's container | The environment file to load at the very start, before logging, Vault or the settings read anything. **The environment the process was started with wins**, even where a variable is set and empty; what it kept is named in `process_started` as `env_file_overridden`, beside `env_file` and its `env_file_sha256`. Set and the file missing, unreadable, larger than 1 MiB, not UTF-8 or not in the renderer's grammar — a line that is not `NAME=value`, a name set twice — and the process does not start: it writes `env_file_unusable` with the path and exits. Unset or empty: nothing is loaded, which is the `.env` way. The console takes only the file's `AIRA_*` variables, and leaves out a value with a line break. |
+| `AIRA_CONFIG_YAML_B64` | `python -m aira_common.config` | The installation's YAML, base64-encoded (`base64 -w0 config/<installation>.yaml`; line breaks in the encoding are ignored). The form for a CI server: a multi-line value does not survive every shell on its way to Compose. |
+| `AIRA_CONFIG_YAML` | `python -m aira_common.config` | The YAML as text. Read when `AIRA_CONFIG_YAML_B64` is unset or empty; `--from <file>` ranks above both. Several set is a warning naming the ones not read. |
+| `AIRA_VAULT_SECRET_ID_ON_HOST` | Compose, with the overlay above | The secret-id's path **on the Docker host**, mounted at `/run/secrets/vault-secret-id` for `vault.secret_id_file` to name. Unset mounts `/dev/null`, which no process reads unless the YAML names a Vault — and then its login fails, loudly. |
+
+**What the command does.** `python -m aira_common.config render --to <file> [--from <file>]
+[--check]` renders the YAML by the rules `tools/config_render.py` uses (it is the same code), and with
+`--check` asks every plane in the image whether it would start — its settings and its start-up
+refusals, without Vault, as `make config-check --without-vault` does. `check` does the same and
+writes nothing; it is how Management's image answers for Management, which the gateway's image
+cannot import. Exit `0` written, `1` a finding a plane would refuse to start on, `2` no YAML, a YAML
+that does not render, or a file that cannot be written. **On `1` and `2` nothing is written**, and
+the previous file stays the one every restarting service reads. The file is written beside the
+target and renamed over it, mode `0644` — it holds no secret, and the console reads it as another
+user — and read back by the loaders' own grammar first.
+
+**What its lines say, and never.** `config_rendered` names the variables, `config_sha256` (the YAML
+as read) and `env_file_sha256` (the file as written — the digest every process states when it loads
+it), and whether the file changed; `config_refused` names the key it is about; `config_finding`
+names the plane, the settings and the sentence, with every value replaced by its variable's name;
+`config_plane_not_here` says which plane the image could not ask. No line says a value.
+
+**Two sections the renderer reads differently from the rest:**
+
+- **`env:`** — each key is a variable's whole name, written with the case it has: `SSL_CERT_FILE`,
+  `HTTPS_PROXY`, `no_proxy`, `OTEL_RESOURCE_ATTRIBUTES`. For what is no setting; a name beginning
+  `AIRA_` or `VAULT_` is accepted in capitals only, because that is how the settings read it. It is
+  loaded into every process's environment — the console takes only its `AIRA_*` names. **No
+  credential**: a credential-shaped name (`…_PASSWORD`, `…_TOKEN`, `…_API_KEY` and the like) and a
+  password inside a URL are refused; a variable that needs a secret and is no setting belongs in
+  the deployment's own secret store, passed to the container by the deployment.
+- **A section whose name begins with `x_`** renders nothing, whatever it holds — the deployment's
+  own values beside the installation's, read by whoever deploys it: the Docker host, the version,
+  the registry.
+
+The renderer also refuses, by key and never quoting a value: a key the YAML repeats in one mapping
+(the second would silently win), two keys that set one variable (`core.postgres_host` and
+`postgres.host`), and a name no environment can hold (`x-deploy`, a key with a dot).
 
 ---
 

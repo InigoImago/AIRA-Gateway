@@ -49,7 +49,8 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
 FROM python:3.14-slim-trixie AS runtime
 
 RUN groupadd --system --gid 10001 aira \
-    && useradd --system --uid 10001 --gid aira --home /app --no-create-home aira
+    && useradd --system --uid 10001 --gid aira --home /app --no-create-home aira \
+    && install -d -o aira -g aira -m 0755 /run/aira
 
 WORKDIR /app
 
@@ -66,6 +67,10 @@ ENV PATH="/app/.venv/bin:$PATH" \
     DJANGO_SETTINGS_MODULE=aira_management.config.settings \
     AIRA_HEALTH_PORT=8002
 
+# `/run/aira`, created above as `aira`'s: where a deployment's one-shot `config` service writes the
+# environment file every process loads (`FRD-158`). A named volume mounted there starts as a copy of
+# the directory, owner included, so a service running as `aira` can write into a volume Docker
+# created as root.
 USER aira
 EXPOSE 8002
 

@@ -20,6 +20,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from aira_common.envfile import EnvFileUnusable, load
 from aira_common.heartbeat import (
     LARGEST_BYTES,
     NotAHeartbeat,
@@ -93,6 +94,13 @@ def fetch_status(url: str) -> int:
 
 
 def main(fetch: Fetch = fetch_status) -> int:
+    # Where the heartbeat is and which port to ask may be in the environment file, as the process
+    # being checked read them (`FRD-158`). A file the process could not start on is no health.
+    try:
+        load()
+    except EnvFileUnusable as exc:
+        print(exc.code)
+        return 1
     healthy, said = check(
         path=path_from_environment(),
         port=os.environ.get(PORT_VARIABLE),

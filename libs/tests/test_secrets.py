@@ -25,8 +25,9 @@ from typing import Any
 import httpx
 import pytest
 
-from aira_common import config, secrets
+from aira_common import secrets
 from aira_common.config import BaseAiraSettings, VaultSource
+from aira_common.config import settings as config
 from aira_common.secrets import (
     DEV_TOKEN_ENV,
     SECRET_ID_ENV,

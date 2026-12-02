@@ -98,7 +98,7 @@ not: for a ref pointing at a commit, `%(contents)` is **the commit's message** â
 subject, has a body, and says something, so it passed every other rule. And `actions/checkout`
 leaves the triggering tag as exactly such a ref, pointing at the commit it checked out.
 
-`v0.1.1` was therefore published carrying `def905f`'s commit message as its release notes and
+`v0.1.1` was therefore published carrying `9ddcc52`'s commit message as its release notes and
 `fix(tests): wait for the rows a request makes, not for one` as its title, while the annotated tag
 on the remote held the real description throughout. Three things changed, and the order matters:
 the release jobs **restore the tag object and assert that it is one**; whatever reads a tag asks

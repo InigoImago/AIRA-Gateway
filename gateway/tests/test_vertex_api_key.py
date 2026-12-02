@@ -188,7 +188,7 @@ SERVICE_ACCOUNT = (
 
 def _vault_holding(monkeypatch: pytest.MonkeyPatch, stored: dict[str, str]) -> None:
     """Point the settings at a Vault that holds exactly `stored`, and at nothing else."""
-    from aira_common import config as common_config
+    from aira_common.config import settings as common_config
 
     monkeypatch.setenv("VAULT_ADDR", "http://vault.test:8200")
     monkeypatch.setenv("VAULT_TOKEN", "root")

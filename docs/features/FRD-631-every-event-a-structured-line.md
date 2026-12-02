@@ -2,14 +2,15 @@
 
 > Phase: 7 (operations) · Status: **Built** · Owner: Vadim Scheibe
 >
-> Origin: the owner connected a test installation's OTLP export to Graylog — logs only, over gRPC; traces are
-> not exported there — and filed five tickets from what the log store showed and did not show:
-> output that bypassed the logger, startup lines that never arrived, a consumer killed on every stop,
-> a directory search that wrote the names it looked up, and personal data limited by a list of what
-> to hide. With them: the SIEM team needs **more** data, not less — with traces off they had not one
-> record of a request. Related: `FRD-616` (the audit trail as an event stream — its record stream,
-> built here as log lines), `FRD-618` (the delivery channel), `FRD-627` (strict data mode, FR-14
-> pseudonyms), `FRD-625` (the privacy notice), `FRD-632` (the configuration history), `ADR-0054`.
+> Origin: the owner connected a test installation's OTLP export to Graylog — logs only, over gRPC;
+> traces are not exported there — and filed five tickets from what the log store showed and did not
+> show: output that bypassed the logger, startup lines that never arrived, a consumer killed on
+> every stop, a directory search that wrote the names it looked up, and personal data limited by a
+> list of what to hide. With them: the SIEM team needs **more** data, not less — with traces off
+> they had not one record of a request. Related: `FRD-616` (the audit trail as an event stream — its
+> record stream, built here as log lines), `FRD-618` (the delivery channel), `FRD-627` (strict data
+> mode, FR-14 pseudonyms), `FRD-625` (the privacy notice), `FRD-632` (the configuration history),
+> `ADR-0054`.
 
 ## 1. Summary
 
@@ -35,9 +36,10 @@ and one when a process starts and when it stops.
 
 **Non-goals**
 
-- **No refusal to start without `AIRA_PSEUDONYM_SECRET`** (owner's decision, 2026-11-25): a test installation
-  runs without one, and adding a secret is a change to somebody else's Vault. It is said instead —
-  a warning that reaches the log store, and `degraded` readiness with the reason (FR-10).
+- **No refusal to start without `AIRA_PSEUDONYM_SECRET`** (owner's decision, 2026-11-25): a test
+  installation runs without one, and adding a secret is a change to somebody else's Vault. It is
+  said instead — a warning that reaches the log store, and `degraded` readiness with the reason
+  (FR-10).
 - **No second, SIEM-only stream with names in plain text.** The SIEM receives what the log store
   receives; a person is re-identified through the request's id in the console, by the roles that
   may (`FRD-627`).
@@ -174,5 +176,5 @@ and body. The nginx format is checked by `tools/tests`. Mutations `LG-*`.
 Images only. Behaviour a running client or consumer must follow: the directory search moved to
 `POST` (the console ships with it); spans carry `aira.source_net`/`aira.source_id` instead of
 `aira.source_ip` by default — `AIRA_TELEMETRY_IP=full` restores it; a log parser expecting uvicorn's
-access line reads `http_request` instead; a test installation reads `degraded` until `AIRA_PSEUDONYM_SECRET` is
-set.
+access line reads `http_request` instead; a test installation reads `degraded` until
+`AIRA_PSEUDONYM_SECRET` is set.

@@ -1,0 +1,199 @@
+# The installation's YAML as the whole configuration, rendered inside the stack.
+#
+#   export AIRA_VERSION=v0.1.19
+#   export AIRA_CONFIG_YAML_B64="$(base64 -w0 config/my-installation.yaml)"
+#   export AIRA_VAULT_SECRET_ID_ON_HOST=/etc/aira/vault-secret-id   # a path on the Docker host
+#   F="-f docker-compose.apps.yml -f docker-compose.release.yml -f docker-compose.config-service.yml"
+#   docker compose $F run --rm config         # both planes check the YAML, then the file is written
+#   docker compose $F up -d --remove-orphans --wait
+#
+# Overlay on the applications file and the release overlay, for a deployment that runs `docker
+# compose` against a Docker daemon on another machine (`DOCKER_HOST=tcp://…`) and keeps no rendered
+# `.env` anywhere. Two values are left for Compose to interpolate — the version and the YAML — and
+# the host keeps one file of its own, Vault's secret-id.
+#
+# **How it works.** `config` (the gateway's image) renders the YAML into `/run/aira/aira.env` in the
+# volume `aira-config` and exits; every AIRA process names that file in `AIRA_ENV_FILE` and loads it
+# at its very start, the environment it was started with winning — Management's database below is
+# the one value a service names for itself. Compose cannot do this alone: it interpolates `${VAR}`
+# before any container runs, so a file a container writes never reaches another's `environment:`.
+#
+# **Why the deployment is two commands.** A changed YAML changes `config`, and `restart: true` on
+# every service's dependency on it restarts that service on the new file. But Compose stops those
+# services *before* `config` runs again, and a YAML that is refused would leave them stopped. So
+# `docker compose run --rm config` goes first: `config-check` asks Management's half in
+# Management's image, `config` asks the gateway's and writes the file, and a refusal stops there,
+# with the running services and the previous file untouched. Then `up` restarts what depends on
+# `config` — and nothing, when nothing changed. Without `restart: true` a changed file would reach
+# the services only when something else restarted them, a reboot included.
+#
+# **Every path here is a path on the Docker host.** With a remote daemon, a relative bind mount such
+# as `./secrets/…` names the CI agent's workspace path *on the host*, where Docker creates an empty
+# directory in its place. So the overlay mounts no file of this checkout, and the secret-id is an
+# absolute path the host keeps (`/dev/null` when the YAML names no Vault, which no process reads).
+#
+# **What it does not do.** It creates no Kafka topics (`kafka-topics` moves behind the profile
+# `create-topics`, as in `docker-compose.external.yml`), and no collector or proxy beside AIRA reads
+# the file.
+
+name: ${AIRA_STACK:-aira}
+
+x-loads-the-file:
+  # Where every process finds the file (`AIRA_ENV_FILE`), and the volume that holds it, read-only.
+  - &env-file /run/aira/aira.env
+  - &config-volume aira-config:/run/aira:ro
+  - &secret-id ${AIRA_VAULT_SECRET_ID_ON_HOST:-/dev/null}:/run/secrets/vault-secret-id:ro
+
+x-after-config: &after-config
+  condition: service_completed_successfully
+  # Restarted whenever `config` changes, so a changed YAML reaches the process on this `up`.
+  restart: true
+
+x-the-yaml: &the-yaml
+  AIRA_CONFIG_YAML_B64: "${AIRA_CONFIG_YAML_B64:?the installation's YAML, as `base64 -w0 config/<installation>.yaml` prints it}"
+
+volumes:
+  aira-config: {}
+
+networks:
+  aira:
+    name: ${AIRA_STACK:-aira}
+    driver: bridge
+
+services:
+  # ---- the configuration ---------------------------------------------------------------------
+
+  config-check:
+    # Management's half of the check, in Management's image: the gateway's image cannot import
+    # Management's settings. Writes nothing.
+    image: ${AIRA_IMAGE_REGISTRY:-ghcr.io/inigoimago}/aira-management:${AIRA_VERSION:?set AIRA_VERSION to a published version, e.g. v0.1.19}
+    pull_policy: ${AIRA_PULL_POLICY:-missing}
+    container_name: ${AIRA_STACK:-aira}-config-check
+    command: ["python", "-m", "aira_common.config", "check"]
+    environment: *the-yaml
+    network_mode: none
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  config:
+    # The gateway's half, then the file — only when both planes accept the YAML. `restart: "no"`:
+    # after a reboot the services start on the file in the volume, the last one that passed.
+    image: ${AIRA_IMAGE_REGISTRY:-ghcr.io/inigoimago}/aira-gateway:${AIRA_VERSION:?set AIRA_VERSION to a published version, e.g. v0.1.19}
+    pull_policy: ${AIRA_PULL_POLICY:-missing}
+    container_name: ${AIRA_STACK:-aira}-config
+    command: ["python", "-m", "aira_common.config", "render", "--to", "/run/aira/aira.env", "--check"]
+    environment: *the-yaml
+    volumes:
+      - aira-config:/run/aira
+    depends_on:
+      config-check:
+        condition: service_completed_successfully
+    network_mode: none
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  # ---- every AIRA process loads the file ----------------------------------------------------
+  #
+  # `!override` replaces what the applications file says, rather than merging into it: each of its
+  # `${VAR:-default}` would otherwise be an environment the process was started with, and win over
+  # the file.
+
+  gateway-migrate:
+    environment: !override
+      AIRA_ENV_FILE: *env-file
+    volumes: !override
+      - *config-volume
+      - *secret-id
+    depends_on: !override
+      config: *after-config
+
+  management-migrate:
+    environment: !override
+      AIRA_ENV_FILE: *env-file
+      # Management's second database on the same server: no setting of its own names it, so the
+      # deployment does, as the applications file does — over `postgres.db` in the file, which is
+      # the gateway's. Another name is an edit here, not a variable: a variable named like a setting
+      # would be one the YAML could set, and nothing would read it.
+      AIRA_POSTGRES_DB: aira_mgmt
+    volumes: !override
+      - *config-volume
+      - *secret-id
+    depends_on: !override
+      config: *after-config
+
+  kafka-topics:
+    profiles: ["create-topics"]
+    depends_on: !reset null
+
+  gateway:
+    environment: !override
+      AIRA_ENV_FILE: *env-file
+    volumes: !override
+      - *config-volume
+      - *secret-id
+    depends_on: !override
+      config: *after-config
+      gateway-migrate:
+        condition: service_completed_successfully
+
+  gateway-consumer:
+    environment: !override
+      AIRA_ENV_FILE: *env-file
+    volumes: !override
+      - *config-volume
+      - *secret-id
+    depends_on: !override
+      config: *after-config
+      gateway-migrate:
+        condition: service_completed_successfully
+
+  gateway-retention:
+    environment: !override
+      AIRA_ENV_FILE: *env-file
+    volumes: !override
+      - *config-volume
+      - *secret-id
+    depends_on: !override
+      config: *after-config
+      gateway-migrate:
+        condition: service_completed_successfully
+
+  management:
+    environment: !override
+      AIRA_ENV_FILE: *env-file
+      AIRA_POSTGRES_DB: aira_mgmt
+    volumes: !override
+      - *config-volume
+      - *secret-id
+    depends_on: !override
+      config: *after-config
+      management-migrate:
+        condition: service_completed_successfully
+
+  management-relay:
+    environment: !override
+      AIRA_ENV_FILE: *env-file
+      AIRA_POSTGRES_DB: aira_mgmt
+    volumes: !override
+      - *config-volume
+      - *secret-id
+    depends_on: !override
+      config: *after-config
+      management-migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    # The upstreams and the resolver stay the image's own; the issuer, the client and the trace
+    # link come from the file (`oidc.issuer`, `oidc.client_id`, `trace.url`, `csp.connect_src`).
+    environment: !override
+      AIRA_ENV_FILE: *env-file
+    volumes: !override
+      - *config-volume
+    depends_on: !override
+      config: *after-config
+      management:
+        condition: service_started
+      gateway:
+        condition: service_started

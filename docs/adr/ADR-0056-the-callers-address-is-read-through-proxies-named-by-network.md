@@ -8,8 +8,9 @@
 
 ## Context
 
-On a test installation every log line, audit row and failed-sign-in bucket named one Docker-internal address
-(`172.18.0.0/24`) instead of the caller's workstation. The two planes read the address two ways:
+On a test installation every log line, audit row and failed-sign-in bucket named one Docker-internal
+address (`172.18.0.0/24`) instead of the caller's workstation. The two planes read the address two
+ways:
 
 - **the gateway** recorded the connection's own address unless `AIRA_TRUST_FORWARDED_FOR` was on,
   and then the entry `AIRA_TRUSTED_PROXY_HOPS` places from the right of `X-Forwarded-For`;

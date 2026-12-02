@@ -1,208 +1,95 @@
-"""Turn an installation's YAML into the environment both planes already read.
-
-## Why a renderer and not a settings source
-
-AIRA's configuration contract is `AIRA_*` environment variables, with Vault ranked above them
-(`FRD-116`). A YAML file could have been a fourth settings source — and would then be a *second*
-answer to "where does this value come from", read at a different moment on each plane. The whole
-point of this file is to be the one place an integrator edits, so it renders **into** the existing
-contract rather than beside it:
+"""Turn an installation's YAML into the `.env` Compose reads, and check that the stack uses it.
 
     uv run python tools/config_render.py config/my-installation.yaml -o deploy/compose/.env
+    uv run python tools/config_render.py --verify deploy/compose/.env
 
-## The shape
+**The rules are not here.** What a section means, what is refused and how a value is written are
+`aira_common.config.installation`'s and `aira_common.envfile`'s — the same code the images run as
+`python -m aira_common.config render` when a deployment hands its YAML to the stack instead of a
+`.env` (`FRD-158`). Two implementations of one file format would agree until the day they did not,
+and that day the `.env` and the environment file would say different things about one installation.
 
-Each section is a prefix; each key completes it. `postgres.host` is `AIRA_POSTGRES_HOST`. Two
-sections are special and both are documented in the example:
-
-- `core:` — keys used unprefixed, for settings that belong to no system (`AIRA_CURRENCY`).
-- `vault:` — emitted as `VAULT_*`, because those are read before any settings object exists.
-
-Nothing here maps names by hand. A hand-written table between YAML and settings is a third place
-to forget a field, and `test_the_config_examples_are_real.py` checks the result against the real
-settings classes in both directions instead.
-
-## Secrets are refused, not requested
-
-A value that authenticates belongs in Vault. Asking for that in a comment is what `LESSONS.md`
-calls a written-down danger; this raises instead. What counts as a credential is
-`credential_settings`' answer — the same one `tools/vault_setup.py` copies into Vault — plus the two
-Vault credentials themselves.
+What stays here is what only a checkout has: writing the `.env` beside the Compose files, the marker
+that says a deployment is config-driven, and `--verify`, which asks Docker Compose what the
+containers would actually receive.
 
 ## Values are written in Compose's own grammar
 
 The `.env` this writes is read by Docker Compose, which interpolates `$` and unescapes `\\b`
 inside a double-quoted value. So a value is written so that Compose reads back exactly what the
-file said — see :func:`env_value` — and read back here by the same grammar
-(:func:`read_env_value`).
+file said — see `aira_common.envfile.env_value` — and read back here by the same grammar
+(`read_env_value`).
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
-import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
 import compose_files
-import credential_settings
-import yaml
 
-#: Emitted under their own names because they are read before the settings exist.
-VAULT_SECTION = "vault"
-#: Its keys are settings that belong to no external system.
-CORE_SECTION = "core"
-#: Prose, not configuration: a list of what this file deliberately does not hold.
-DESCRIPTIVE_SECTIONS = {"secrets"}
+from aira_common.config.installation import (
+    CORE_SECTION,
+    DESCRIPTIVE_SECTIONS,
+    FORBIDDEN,
+    VAULT_SECTION,
+    ConfigError,
+    load,
+    render,
+)
+from aira_common.envfile import STAMP_DIGEST, STAMP_SOURCE, env_value, read_env_value, sha256_of
+from aira_common.envfile import text as env_file_text
 
-#: Refused outright. Every one of these is a credential, and the file that holds them is Vault.
-#: `render` also refuses a credential-shaped name no setting declares (`credential_settings`).
-FORBIDDEN = credential_settings.credentials() | credential_settings.VAULT_CREDENTIALS
-
-#: A value made only of these is written bare: Compose reads it back unchanged without quotes.
-_BARE = re.compile(r"[A-Za-z0-9_./:@%+=-]+")
-#: What a double-quoted value escapes, and how. `$` is doubled rather than backslashed because that
-#: is Compose's own spelling of a literal dollar.
-_DOUBLE_QUOTED_ESCAPES = {"\\": "\\\\", '"': '\\"', "$": "$$", "\n": "\\n", "\r": "\\r"}
-#: The escapes a double-quoted value may carry when read back, and `$$`, Compose's literal `$`.
-_DOUBLE_QUOTED_READ = re.compile(r"\\([\\\"nrt$])|\$\$")
-_UNESCAPED = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t", "$": "$"}
-
-
-class ConfigError(Exception):
-    """The file describes something that cannot be rendered. Always names the key."""
-
-
-def _scalar(value: Any) -> str:
-    """One YAML value as one environment value.
-
-    `True` becomes `true`, not `True`: these are read by Pydantic on one plane and by Django on the
-    other, and only the lower-case spelling is understood by both. A list becomes a comma-joined
-    string, which is the form every list-shaped setting here already parses.
-    """
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if value is None:
-        return ""
-    if isinstance(value, (list, tuple)):
-        return ",".join(_scalar(item) for item in value)
-    return str(value)
-
-
-def render(document: dict[str, Any]) -> dict[str, str]:
-    """The environment this document describes, as `{NAME: value}`."""
-    if not isinstance(document, dict):
-        raise ConfigError("the file's top level must be a mapping of sections")
-
-    out: dict[str, str] = {}
-    for section, body in document.items():
-        if section in DESCRIPTIVE_SECTIONS:
-            continue
-        if body is None:
-            continue
-        if not isinstance(body, dict):
-            raise ConfigError(f"section '{section}' must be a mapping, not {type(body).__name__}")
-        for key, value in body.items():
-            if isinstance(value, dict):
-                raise ConfigError(
-                    f"'{section}.{key}' is a mapping. This file is two levels deep: a section, "
-                    "then its settings."
-                )
-            if section == VAULT_SECTION:
-                name = f"VAULT_{key}".upper()
-            elif section == CORE_SECTION:
-                name = f"AIRA_{key}".upper()
-            else:
-                name = f"AIRA_{section}_{key}".upper()
-            if name in FORBIDDEN or credential_settings.is_credential(name):
-                raise ConfigError(
-                    f"'{section}.{key}' would set {name}, which is a credential. It belongs in "
-                    "HashiCorp Vault — see the `secrets:` section of the examples."
-                )
-            out[name] = _scalar(value)
-    return out
-
-
-def load(path: Path) -> dict[str, Any]:
-    try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        raise ConfigError(f"{path} is not valid YAML: {exc}") from exc
-    return document or {}
-
-
-#: Written into the rendered file so drift from the source is detectable without a running stack.
-STAMP_SOURCE = "# aira-config-source:"
-STAMP_DIGEST = "# aira-config-sha256:"
+__all__ = [
+    "CORE_SECTION",
+    "DESCRIPTIVE_SECTIONS",
+    "FORBIDDEN",
+    "STAMP_DIGEST",
+    "STAMP_SOURCE",
+    "VAULT_SECTION",
+    "ConfigError",
+    "as_env_file",
+    "digest_of",
+    "env_value",
+    "load",
+    "read_env_value",
+    "render",
+    "verify",
+]
 
 
 def digest_of(path: Path) -> str:
     """A hash of the source, so an edited `.env` or a stale render is a fact rather than a guess."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def env_value(value: str) -> str:
-    """`value` as a `.env` line's right-hand side, such that Compose reads back exactly `value`.
-
-    - **Bare** when it holds nothing Compose interprets.
-    - **Single-quoted** otherwise: Compose reads a single-quoted value literally — no `$`
-      interpolation, no backslash escapes — so `\\bACME-\\d{8}\\b` and `db$prod` arrive as written.
-    - **Double-quoted with every escape spelled out** only for what a single-quoted value cannot
-      hold: a `'`, a line break, and a trailing backslash (it would escape the closing quote).
-
-    Never plain double quotes: inside them Compose interpolates `$` and unescapes `\\b`, so a
-    redaction pattern's word boundary would arrive as a backspace and silently match nothing.
-    """
-    if _BARE.fullmatch(value):
-        return value
-    if "'" not in value and "\n" not in value and "\r" not in value and not value.endswith("\\"):
-        return f"'{value}'"
-    escaped = "".join(_DOUBLE_QUOTED_ESCAPES.get(character, character) for character in value)
-    return f'"{escaped}"'
-
-
-def read_env_value(raw: str) -> str:
-    """The value a `.env` right-hand side carries, by the grammar :func:`env_value` writes.
-
-    The reader and the writer are one grammar, and it is Compose's: a reader that merely stripped
-    the quotes would agree with any writer, which is how a quoting defect passes its own test.
-    """
-    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
-        return raw[1:-1].replace("\\'", "'")
-    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
-        return _DOUBLE_QUOTED_READ.sub(
-            lambda match: _UNESCAPED[match.group(1)] if match.group(1) else "$", raw[1:-1]
-        )
-    return raw
+    return sha256_of(path.read_bytes())
 
 
 def as_env_file(values: dict[str, str], source: Path) -> str:
     """The rendered environment, in the form Compose and `.env` readers take.
 
-    Each value goes through :func:`env_value`, because a `;`-separated role map, a URL with a `#`
-    in it and a regular expression all mean something else to Compose written as they are.
+    Each value goes through `env_value`, because a `;`-separated role map, a URL with a `#` in it
+    and a regular expression all mean something else to Compose written as they are.
 
     **Stamped with where it came from and a hash of it.** The danger this answers is the one an
     integrator cannot see: a `.env` edited by hand after rendering, or a source edited without
     re-rendering, and the deployment quietly running on something nobody chose. `--verify` reads
     the stamp back.
     """
-    lines = [
-        f"# Generated by tools/config_render.py from {source.name}. Do not edit by hand:",
-        "# `--verify` compares this file with its source and reports every difference.",
-        f"{STAMP_SOURCE} {source}",
-        f"{STAMP_DIGEST} {digest_of(source)}",
-        "#",
-        "# Secrets are deliberately absent: they come from HashiCorp Vault, or — for",
-        "# the one credential Vault cannot supply — from VAULT_SECRET_ID / VAULT_SECRET_ID_FILE.",
-        "",
-    ]
-    for name in sorted(values):
-        lines.append(f"{name}={env_value(values[name])}")
-    return "\n".join(lines) + "\n"
+    return env_file_text(
+        values,
+        header=(
+            f"# Generated by tools/config_render.py from {source.name}. Do not edit by hand:",
+            "# `--verify` compares this file with its source and reports every difference.",
+            f"{STAMP_SOURCE} {source}",
+            f"{STAMP_DIGEST} {digest_of(source)}",
+            "#",
+            "# Secrets are deliberately absent: they come from HashiCorp Vault, or — for",
+            "# the one credential Vault cannot supply — from VAULT_SECRET_ID or",
+            "# VAULT_SECRET_ID_FILE.",
+            "",
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -243,8 +130,11 @@ def marker_of(env_file: Path) -> Path:
 
 
 def _env_pairs(text: str) -> dict[str, str]:
+    """A `.env`'s variables, leniently: `--verify` reads files people made by hand, and reports what
+    is wrong with them rather than refusing to read them. Split on line feeds alone, as Compose
+    splits it — a single-quoted value may hold a form feed or a Unicode line separator."""
     out: dict[str, str] = {}
-    for line in text.splitlines():
+    for line in (raw.removesuffix("\r") for raw in text.split("\n")):
         if not line or line.startswith("#") or "=" not in line:
             continue
         name, _, raw = line.partition("=")

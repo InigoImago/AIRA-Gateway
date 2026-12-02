@@ -96,6 +96,40 @@ def test_the_first_line_says_how_the_callers_address_is_read(capsys: Any) -> Non
     )
 
 
+def test_the_first_line_names_the_environment_file_and_its_digest(
+    capsys: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """`FRD-158` FR-8: which configuration a process ran on, as the SHA-256 the `config` service
+    wrote the file with — and which of the file's variables its own environment decided."""
+    from aira_common import envfile
+
+    path = tmp_path / "aira.env"
+    path.write_text("AIRA_LIFECYCLE_PROBE=1\nAIRA_POSTGRES_DB=aira_gateway\n")
+    monkeypatch.setenv(envfile.VARIABLE, str(path))
+    monkeypatch.setenv("AIRA_POSTGRES_DB", "aira_mgmt")
+    # Absent before the test, absent after it: the file sets it, and the teardown removes it.
+    monkeypatch.delenv("AIRA_LIFECYCLE_PROBE", raising=False)
+    loaded = envfile.load_at_start()
+    _start(strict_data_mode=True, pseudonym_secret="key", telemetry_ip="pseudonym")
+
+    (line,) = [line for line in _events(capsys) if line["event"] == "process_started"]
+    assert loaded is not None
+    assert line["env_file"] == str(path)
+    assert line["env_file_sha256"] == loaded.sha256
+    assert line["env_file_overridden"] == ["AIRA_POSTGRES_DB"]
+
+
+def test_a_process_configured_by_its_environment_alone_names_no_file(capsys: Any) -> None:
+    _start(strict_data_mode=True, pseudonym_secret="key", telemetry_ip="pseudonym")
+
+    (line,) = [line for line in _events(capsys) if line["event"] == "process_started"]
+    assert (line["env_file"], line["env_file_sha256"], line["env_file_overridden"]) == (
+        None,
+        None,
+        None,
+    )
+
+
 def test_a_retired_setting_still_set_is_a_warning_naming_what_replaced_it(capsys: Any) -> None:
     """A setting nothing reads any more is one somebody believes took effect."""
     _start(

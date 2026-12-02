@@ -138,8 +138,12 @@ def test_a_dotenv_where_the_check_runs_is_not_read_either(tmp_path: Path, monkey
 
 
 def test_both_planes_are_asked() -> None:
-    """One plane answering for both is how half a configuration passes a whole check."""
-    assert set(config_check.PLANES) == {"gateway", "management"}
-    for spec in config_check.PLANES.values():
-        assert Path(spec["paths"][0]).is_dir(), spec
-        assert spec["checker_module"].endswith("security")
+    """One plane answering for both is how half a configuration passes a whole check. The probe
+    is the images' own (`aira_common.config.check`); a checkout adds where each plane's code is."""
+    from aira_common.config import check as plane_check
+
+    assert set(config_check.PLANES) == set(plane_check.PLANES) == {"gateway", "management"}
+    for name, paths in config_check.PLANES.items():
+        assert Path(paths[0]).is_dir(), paths
+        assert Path(paths[0], plane_check.PLANES[name].package).is_dir(), paths
+        assert plane_check.PLANES[name].checker_module.endswith("security")

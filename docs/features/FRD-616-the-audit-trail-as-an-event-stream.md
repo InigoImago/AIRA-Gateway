@@ -17,9 +17,9 @@
 > `request_recorded` for every audit row, `payload_read`, `suspension.created` and `.lifted`,
 > `anomaly_detected`, and the fourth question's answer, `config.changed` with the configuration
 > history behind it ([`FRD-632`](FRD-632-configuration-changes-have-a-history.md)). A SIEM fed with
-> logs alone sees every request now, which the owner's test installation — logs to Graylog, no traces — did
-> not. Kafka (a) stays unbuilt: a topic on a broker another team operates is an infrastructure
-> change. §7's questions 1 and 3 are answered by that: all four records, over OTLP.
+> logs alone sees every request now, which the owner's test installation — logs to Graylog, no
+> traces — did not. Kafka (a) stays unbuilt: a topic on a broker another team operates is an
+> infrastructure change. §7's questions 1 and 3 are answered by that: all four records, over OTLP.
 
 **The record stream of §3 is not built as a Kafka topic**: no gateway outbox, no topic. It is built as log lines (above, `FRD-631`).
 
@@ -67,7 +67,7 @@ and how did it end"* — sampled, and not the row.
 
 > **Half of this paragraph has since stopped being true, and the half that changed is the
 > interesting one.** It read: *"AIRA's own security lines go to stdout past the standard library,
-> so they are not in OTLP either."* That was correct when it was written and `f49bd2c` fixed it —
+> so they are not in OTLP either."* That was correct when it was written and `c4e5746` fixed it —
 > `forward_to_stdlib` hands every rendered structlog line to the root logger, where the OTLP
 > handler is. So `payload_read`, `request_suspended` and `oidc_token_rejected` **do** travel, and a
 > SIEM attached today receives them. Verified on 2026-09-02 across the forwarding leg (`FRD-618`).

@@ -1,10 +1,10 @@
 """The configuration consumer stops when it is told to (`FRD-631` FR-4).
 
-On a test installation `docker compose stop` ended the relay and the retention sweep with exit code 0 and the
-consumer with 137: it had no handler for SIGTERM, and as a container's first process a signal left
-at its default is not delivered at all, so Docker waited its ten seconds and killed it. It never
-left its consumer group — the broker held its partitions until the session timed out — and never
-handed over the telemetry it held, its own `worker_stopped` included.
+On a test installation `docker compose stop` ended the relay and the retention sweep with exit code
+0 and the consumer with 137: it had no handler for SIGTERM, and as a container's first process a
+signal left at its default is not delivered at all, so Docker waited its ten seconds and killed it.
+It never left its consumer group — the broker held its partitions until the session timed out — and
+never handed over the telemetry it held, its own `worker_stopped` included.
 
 Now SIGTERM ends it **between two events**: the wait for the next one is given up, an event being
 applied is applied and committed first, and one held for another attempt is left uncommitted for

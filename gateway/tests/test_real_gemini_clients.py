@@ -76,6 +76,27 @@ OPENCODE = {
 #: under the machine's `/tmp` every run of these tests left them there for good.
 TEMP_DIR = "tmp"
 
+#: npm's cache for every OpenCode run here, inside the module's package cache (`opencode_cache`).
+#: OpenCode 1 installs its plugin package beside each configuration directory at every start, with
+#: npm's own library, which takes its cache from npm's configuration in the environment. With a
+#: home of its own per test that cache was empty in every run, and every start downloaded the
+#: package's dependencies again — one of them large. Filled once, before the first run.
+NPM_CACHE = "npm"
+
+#: The OpenCode 1 package `tools/clients` installs: its version is the version of the plugin package
+#: OpenCode 1 installs beside a configuration, which is what the cache is filled with.
+OPENCODE_1_PACKAGE = CLIENTS / "node_modules" / "opencode-ai" / "package.json"
+
+#: What npm's library writes beside a configuration when that install is complete.
+INSTALLED = "package-lock.json"
+
+#: How long an interface test lets OpenCode 1 install its plugin package before the first prompt.
+INSTALL_SECONDS = 180
+
+#: The proxy settings a run keeps: OpenCode, and the npm it starts, reach their registries through
+#: them.
+PROXY_VARIABLES = ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy")
+
 #: How the catalogue declares the model these clients talk to: two level words, no default.
 THINKING: dict[str, Any] = {"modes": [], "levels": ["low", "high"]}
 
@@ -583,13 +604,58 @@ def opencode(node_clients: None, tmp_path: Path) -> Iterator[None]:
         pytest.fail(f"OpenCode {missing} not installed by tools/clients: run make test-clients")
     yield
     shutil.rmtree(tmp_path / TEMP_DIR, ignore_errors=True)
+    # What OpenCode 1 installed beside each configuration it found, its plugin package and that
+    # package's dependencies: tens of megabytes a run, which pytest would otherwise keep for its
+    # last three sessions. The project and the configuration stay, for reading a failure.
+    for configuration in (
+        tmp_path / "project" / ".opencode",
+        tmp_path / "home" / ".config" / "opencode",
+    ):
+        shutil.rmtree(configuration / "node_modules", ignore_errors=True)
 
 
 @pytest.fixture(scope="module")
 def opencode_cache(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """One package cache for every OpenCode run here: OpenCode 1 installs its AI SDK provider on
-    first use, and a fresh cache per test would download it every time."""
-    return tmp_path_factory.mktemp("opencode-cache")
+    first use, and a fresh cache per test would download it every time. npm's sits inside it,
+    filled before the first run (`NPM_CACHE`)."""
+    cache = tmp_path_factory.mktemp("opencode-cache")
+    _fill_npm_cache(cache / NPM_CACHE, tmp_path_factory.mktemp("npm-fill"))
+    return cache
+
+
+def _fill_npm_cache(cache: Path, scratch: Path) -> None:
+    """Install OpenCode 1's plugin package once, into ``scratch``, through ``cache``: what every
+    run's own install then finds there instead of downloading it again."""
+    if not OPENCODE_1_PACKAGE.exists():
+        return  # the `opencode` fixture says what is missing
+    npm = shutil.which("npm")
+    if npm is None:
+        pytest.fail("npm is not on PATH, and OpenCode 1 installs its plugin package with it")
+    version = json.loads(OPENCODE_1_PACKAGE.read_text())["version"]
+    filled = subprocess.run(  # noqa: S603 — npm, with fixed arguments
+        [
+            npm,
+            "install",
+            "--no-audit",
+            "--no-fund",
+            "--ignore-scripts",
+            "--prefix",
+            str(scratch),
+            f"@opencode-ai/plugin@{version}",
+        ],
+        env={
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": str(scratch),
+            "npm_config_cache": str(cache),
+            **{key: value for key in PROXY_VARIABLES if (value := os.environ.get(key))},
+        },
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert filled.returncode == 0, filled.stderr[-3000:]
 
 
 def _project(
@@ -672,22 +738,15 @@ def _environment(root: Path, project: Path, cache: Path) -> dict[str, str]:
         "XDG_DATA_HOME": str(home / ".local" / "share"),
         "XDG_STATE_HOME": str(home / ".local" / "state"),
         "XDG_CACHE_HOME": str(cache),
+        "npm_config_cache": str(cache / NPM_CACHE),
+        # The advisory request each install would otherwise send for every package it adds: the
+        # slowest request an install makes, and nothing these tests read.
+        "npm_config_audit": "false",
         # OpenCode 1 takes its directory from `PWD`, not from the process's working directory.
         "PWD": str(project),
         "TERM": "xterm-256color",
         "AIRA_API_KEY": "not-checked-here",
-        **{
-            key: value
-            for key in (
-                "HTTPS_PROXY",
-                "HTTP_PROXY",
-                "NO_PROXY",
-                "https_proxy",
-                "http_proxy",
-                "no_proxy",
-            )
-            if (value := os.environ.get(key))
-        },
+        **{key: value for key in PROXY_VARIABLES if (value := os.environ.get(key))},
     }
 
 
@@ -702,6 +761,32 @@ def test_an_opencode_run_keeps_what_it_unpacks_inside_the_tests_own_directory(
 
     assert env["TMPDIR"] == str(tmp_path / TEMP_DIR)
     assert (tmp_path / TEMP_DIR).is_dir()
+
+
+def test_an_opencode_run_installs_from_the_npm_cache_the_module_filled(tmp_path: Path) -> None:
+    """OpenCode 1 installs its plugin package beside each configuration at every start, through
+    npm's library and npm's cache. A run's cache is the module's, filled once before the first run
+    (`opencode_cache`) — not an empty one in the test's own home, from which every start downloaded
+    the package's dependencies again."""
+    env = _environment(tmp_path, tmp_path / "project", tmp_path / "cache")
+
+    assert env["npm_config_cache"] == str(tmp_path / "cache" / NPM_CACHE)
+    assert not env["npm_config_cache"].startswith(env["HOME"])
+    assert env["npm_config_audit"] == "false"
+
+
+def _until_installed(project: Path, env: dict[str, str]) -> None:
+    """Wait until OpenCode 1 has installed its plugin package beside both configurations it reads
+    — the project's `.opencode` and the user's own. A turn begun while that install still runs
+    can stall in OpenCode before its next request, and the test would then be about the install."""
+    configurations = [project / ".opencode", Path(env["XDG_CONFIG_HOME"]) / "opencode"]
+    deadline = time.monotonic() + INSTALL_SECONDS
+    pending = configurations
+    while pending and time.monotonic() < deadline:
+        pending = [directory for directory in pending if not (directory / INSTALLED).is_file()]
+        if pending:
+            time.sleep(0.5)
+    assert not pending, f"OpenCode 1 did not install its plugin package in {pending}"
 
 
 def _command(generation: str) -> list[str]:
@@ -1073,6 +1158,8 @@ def _shows_the_budget(generation: str, project: Path, env: dict[str, str]) -> No
     )
     try:
         _screen_until(socket, lambda screen: "mock-1 via AIRA" in screen, 120)
+        if generation == "1":
+            _until_installed(project, env)
         _tmux(socket, "send-keys", "-t", "oc", "read hello.py", "Enter")
         # The turn is over before anything else is typed: a command entered while a turn runs stays
         # in the prompt, and the dialog it would open never comes. The sidebar can show the budget

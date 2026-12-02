@@ -70,6 +70,10 @@ COPY management/frontend/deploy/aira-headers.inc.template /etc/nginx/templates/a
 # `.envsh` because the entrypoint *sources* those and *executes* `.sh` in a subshell, where an
 # export dies; `10-` puts it ahead of the image's own `20-envsubst-on-templates.sh`.
 COPY management/frontend/deploy/10-runtime-config.envsh /docker-entrypoint.d/10-aira-runtime-config.envsh
+# The installation's environment file, when `AIRA_ENV_FILE` names one: its `AIRA_*` variables that
+# the container was not started with. `05-` so that the runtime configuration above is written from
+# them; executable, because the entrypoint ignores an `.envsh` that is not.
+COPY management/frontend/deploy/05-env-file.envsh /docker-entrypoint.d/05-aira-env-file.envsh
 
 EXPOSE 8080
 

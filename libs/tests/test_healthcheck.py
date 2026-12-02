@@ -306,3 +306,37 @@ def test_the_command_loads_nothing_the_service_it_checks_is_made_of(tmp_path: Pa
     loaded = set(probe.stdout.split())
     assert "aira_common" in loaded, probe.stdout
     assert not loaded & set(heavy), sorted(loaded & set(heavy))
+
+
+def test_the_heartbeat_is_where_the_environment_file_says(tmp_path: Path) -> None:
+    """A worker read `AIRA_HEARTBEAT_FILE` from the environment file at its start (`FRD-158`), and
+    the check must look where the worker writes — so it loads the same file."""
+    import time
+
+    beat = tmp_path / "elsewhere"
+    # Fresh by the clock the command reads, since it judges the heartbeat at the moment it runs.
+    beat.write_text(
+        json.dumps(
+            {
+                "worker": "consumer",
+                "max_age_seconds": 90.0,
+                "started_at": time.time() - 60,
+                "written_at": time.time(),
+                "reason": None,
+            }
+        )
+    )
+    settings = tmp_path / "aira.env"
+    settings.write_text(f"{PATH_VARIABLE}={beat}\n")
+
+    checked = _command(tmp_path, AIRA_ENV_FILE=str(settings))
+
+    assert checked.returncode == 0, checked.stdout
+    assert checked.stdout.startswith("consumer: "), checked.stdout
+
+
+def test_a_file_the_process_could_not_start_on_is_no_health(tmp_path: Path) -> None:
+    checked = _command(tmp_path, AIRA_ENV_FILE=str(tmp_path / "missing.env"))
+
+    assert checked.returncode == 1
+    assert checked.stdout.startswith(f"AIRA_ENV_FILE names {tmp_path / 'missing.env'}, and ")

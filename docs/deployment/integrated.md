@@ -7,7 +7,8 @@ it: Docker with Compose v2.24.4 or newer (the overlays use its `!reset` and `!ov
 uv, and a checkout of this repository at the tag you deploy — the Compose files and the tools of §4
 and §5 are the repository's, not part of the images.
 **Shape:** you supply the infrastructure; AIRA supplies three published images — two application
-planes and a console — which §5a pulls from a registry and starts. Nothing here is built.
+planes and a console — which §5a pulls from a registry and starts, on a `.env` or, in §5b, on the
+installation's YAML alone. Nothing here is built.
 
 This page is the order to do things in. What each connected system must provide in detail is in
 [`../INTEGRATIONS.md`](../INTEGRATIONS.md), and every configuration value is in
@@ -412,6 +413,100 @@ registry, which is the one thing a version number exists to prevent.
 neither is used unless you type it: `latest` moves under a restart, which means a deployment that
 was pinned yesterday is not pinned today and nothing says so. If you do run a moving tag, set
 `AIRA_PULL_POLICY=always` — otherwise Compose keeps the copy it already has.
+
+---
+
+## 5b. No `.env` anywhere: the YAML rendered inside the stack
+
+§5a starts the published images on a `.env` rendered on the machine that runs `docker compose`.
+When that machine is a CI server deploying to a Docker daemon on another host
+(`DOCKER_HOST=tcp://…:2376`), the `.env` has to live on the CI server — in its repository, or made by
+tooling of its own. The other way hands the stack the YAML itself: a one-shot `config` service
+renders it into a file in a volume, and every process loads that file at its start. Two values are
+left for Compose — the version and the YAML — and the host keeps one file, Vault's secret-id.
+
+| | `.env` (§5, §5a) | the YAML in the stack (this section) |
+| --- | --- | --- |
+| rendered by | `tools/config_render.py`, where Compose runs | `config`, inside the stack, from `AIRA_CONFIG_YAML_B64` |
+| reaches a process | Compose interpolates each variable into `environment:` | the process loads `/run/aira/aira.env` (`AIRA_ENV_FILE`) before anything reads its environment |
+| a new setting | a line in the YAML, and in the compose file if it is not passed yet | a line in the YAML |
+| a wrong YAML | found by `make config-check` / `config-verify`, if run | refused by `config`; nothing else changes |
+| checked by | the planes, on a developer's machine | both planes, each in its own image, before the file is written |
+
+Both read the same YAML by the same rules ([`../CONFIGURATION.md` §5c](../CONFIGURATION.md#5c-the-installations-file-rendered-inside-the-stack)).
+
+### What to run
+
+```bash
+cd deploy/compose
+export AIRA_VERSION=vX.Y.Z
+export AIRA_CONFIG_YAML_B64="$(base64 -w0 ../../config/my-installation.yaml)"
+export AIRA_VAULT_SECRET_ID_ON_HOST=/etc/aira/vault-secret-id      # a path on the Docker host
+F="-f docker-compose.apps.yml -f docker-compose.release.yml -f docker-compose.config-service.yml"
+
+docker compose $F pull -q
+docker compose $F run --rm config            # 1. both planes check the YAML, then the file is written
+docker compose $F up -d --remove-orphans --wait     # 2. every service starts, or restarts, on it
+```
+
+**Two commands, in this order, and the order is the safety.** Each AIRA service restarts when
+`config` changes (`depends_on: {config: {condition: service_completed_successfully, restart:
+true}}`), which is how a changed YAML reaches the running processes on this deployment rather than
+on the next reboot. But Compose stops those services *before* it runs `config` again: on its own,
+`up` with a YAML that is refused would leave them stopped. `run --rm config` comes first and stops
+there instead — `config-check` asks Management in Management's image, `config` asks the gateway in
+the gateway's and writes the file, and a refusal exits non-zero with the running services and the
+previous file untouched. When nothing changed, `up` restarts nothing. `restart: true` and the
+overlays' `!override` need the Compose version named at the top of this page.
+
+The same YAML may hold the deployment's own values: a section whose name begins with `x_` renders
+nothing, so a CI server can read the host and the version from the file it deploys:
+
+```yaml
+x_deploy:                         # read by the deployment, rendered into nothing
+  docker_host: tcp://docker-host.example.com:2376
+  aira_version: vX.Y.Z
+
+env:                              # variables that are no setting, written as they are named
+  SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+  REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+```
+
+### What happens, in order
+
+1. `config-check` (Management's image) and then `config` (the gateway's) check the YAML: its shape,
+   no credential in it, and each plane's start-up refusals without Vault. A refusal names the key or
+   the setting and never a value; the variables `config` writes are named in `config_rendered`, with
+   the SHA-256 of the YAML and of the file.
+2. Both migrations, then the five long-running processes and the console, each loading
+   `/run/aira/aira.env` at its start. Management's services are started with
+   `AIRA_POSTGRES_DB=aira_mgmt`, which wins over `postgres.db` in the file — the environment a
+   process is started with always wins, and that is the one value a service names for itself.
+3. After a reboot, Docker starts the services again on the file in the volume; `config` does not
+   run until the next deployment.
+
+Every process states the file and its digest in its first line:
+
+```bash
+docker compose $F logs config | grep config_rendered      # env_file_sha256 as written
+docker compose $F logs gateway | grep process_started     # env_file_sha256 as loaded
+```
+
+### What the host must have, and nothing more
+
+**Every path in a Compose file is a path on the Docker host.** With a remote daemon a relative bind
+mount — `./secrets/vault-secret-id` — is resolved against the CI server's working directory and then
+looked for on the host, where Docker creates an empty directory in its place: a secret-id that is a
+directory, a Vault login that fails. The overlay mounts nothing of this checkout; the secret-id is
+`AIRA_VAULT_SECRET_ID_ON_HOST`, an absolute path the host keeps. A CA bundle or anything else a
+deployment needs inside the containers is a mount of its own beside the overlay, from an absolute
+host path, named to the processes in the YAML's `env:` (`SSL_CERT_FILE`).
+
+### What it does not do
+
+It creates no Kafka topics: `kafka-topics` moves behind the profile `create-topics`, as in §5a, and
+the topics are yours to create. And it configures nothing that is not AIRA: a collector or a proxy
+beside the stack does not read the file, and keeps its own configuration.
 
 ---
 

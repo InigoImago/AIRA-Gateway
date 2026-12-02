@@ -12,6 +12,10 @@ uv run python tools/config_render.py config/my-installation.yaml -o deploy/compo
 make config-verify                                                 # would the stack run on it?
 ```
 
+Or hand the stack the file itself, and keep no `.env` anywhere: a one-shot `config` service renders
+it inside the stack by the same rules, both planes check it in their own images, and every process
+loads what it wrote ([`../docs/deployment/integrated.md` §5b](../docs/deployment/integrated.md#5b-no-env-anywhere-the-yaml-rendered-inside-the-stack)).
+
 ## Three examples, one per shape
 
 | | |
@@ -53,12 +57,22 @@ the Compose files do not mount it — `docs/deployment/integrated.md` §4), or a
 ## The shape
 
 Two levels. A section is a prefix, a key completes it — `postgres.host` is `AIRA_POSTGRES_HOST`.
-Three sections are special:
+Five kinds of section are special:
 
 - **`core:`** — keys used unprefixed, for settings that belong to no system (`AIRA_CURRENCY`).
 - **`vault:`** — emitted as `VAULT_*`, because those are read *before* any settings object exists.
+- **`env:`** — each key is a variable's whole name, written with the case it has, for what is no
+  setting: `SSL_CERT_FILE`, `HTTPS_PROXY`, an OpenTelemetry SDK variable. A name beginning `AIRA_`
+  or `VAULT_` only in capitals; no credential, by name or as a password inside a URL.
 - **`secrets:`** — prose. A list of what the file deliberately does not hold, ignored by the
   renderer.
+- **a section beginning with `x_`** — the deployment's own values (the Docker host, the version),
+  kept beside the installation's for whoever deploys it, as `x-` is in a Compose file. It renders
+  nothing.
+
+The renderer refuses, by key and never quoting a value, what would make the file mean something
+other than it says: a key the YAML repeats in one mapping, two keys that set one variable
+(`core.postgres_host` and `postgres.host`), and a name no environment can hold (`x-deploy`).
 
 Not every key is a setting of either plane. `oidc.client_id`, `trace.url`, `csp.connect_src`,
 `management.upstream`, `gateway.upstream` and `dns.resolver` are read by the console's container;

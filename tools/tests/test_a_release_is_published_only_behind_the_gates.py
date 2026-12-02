@@ -340,7 +340,7 @@ def test_both_jobs_that_read_the_tag_restore_its_object_first() -> None:
     at the *commit* it checked out, so the annotated tag object — the thing that carries the notes —
     is not in the clone. `%(contents)` of a ref pointing at a commit is the commit's message, which
     has a subject and a body and passes every description rule, so nothing failed: the Release went
-    out carrying `def905f`'s commit message and a title to match.
+    out carrying `9ddcc52`'s commit message and a title to match.
 
     Both jobs need it. The `described` job without it validates a commit message and reports
     success, which is worse than not checking at all — it is a gate that says the thing it did not

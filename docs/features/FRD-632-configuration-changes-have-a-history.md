@@ -2,10 +2,10 @@
 
 > Phase: 6 (governance) · Status: **Built** · Owner: Vadim Scheibe
 >
-> Origin: the owner's ticket from a test installation — adding a user to a use case left an access line and
-> `published 1 events`, neither in the log store and neither saying who added whom with which role;
-> `GAP-ANALYSIS.md` §3.1 had named it. Related: `FRD-204` (the outbox and its events), `FRD-614`
-> (the roles' own history, `RoleChange`), `FRD-616` §1 (the fourth question a SIEM asks),
+> Origin: the owner's ticket from a test installation — adding a user to a use case left an access
+> line and `published 1 events`, neither in the log store and neither saying who added whom with
+> which role; `GAP-ANALYSIS.md` §3.1 had named it. Related: `FRD-204` (the outbox and its events),
+> `FRD-614` (the roles' own history, `RoleChange`), `FRD-616` §1 (the fourth question a SIEM asks),
 > `FRD-631` (the line), `FRD-627` (who may see people), `FRD-625` (the notice).
 
 ## 1. Summary
