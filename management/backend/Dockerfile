@@ -48,6 +48,15 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
 # ---- runtime -------------------------------------------------------------------------------
 FROM python:3.14-slim-trixie AS runtime
 
+# **Debian's security fixes of the day, not of the base's last rebuild.** The image's maintainers
+# rebuild on their schedule, and a fix Debian has published since — OpenSSL's, for one — would
+# otherwise wait for them. A release builds without a layer cache, so this takes whatever Debian's
+# repositories hold that day. `update` in the same step: without fresh lists `upgrade` has nothing
+# to install and still succeeds.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 aira \
     && useradd --system --uid 10001 --gid aira --home /app --no-create-home aira \
     && install -d -o aira -g aira -m 0755 /run/aira

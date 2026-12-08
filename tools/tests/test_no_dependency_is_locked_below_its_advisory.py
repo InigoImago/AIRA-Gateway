@@ -49,10 +49,12 @@ class Floor:
 
 FLOORS = {
     "opentelemetry-api": Floor(
-        "1.45.1",
-        ("1.44.0",),
+        "1.45.2",
+        ("1.44.0", "1.45.1"),
         "GHSA-xcq7-p3pf-p88h: `tracestate` parsed in quadratic time, by the server "
-        "instrumentation of both planes, before authentication",
+        "instrumentation of both planes, before authentication; GHSA-mf5v-w3w3-f6cg: a "
+        "`traceparent` with an embedded newline, as a Kafka header carries it to the gateway's "
+        "consumer, parsed in quadratic time",
     ),
     "certifi": Floor(
         "2026.10.19",

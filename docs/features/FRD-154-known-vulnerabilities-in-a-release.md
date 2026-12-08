@@ -304,3 +304,15 @@ checksums:
 - the tool's behaviour without a database: `grype db update` exits 1 when the database cannot be
   fetched, `db status` answers `"valid": false`, and the check reports *not checked*;
 - actionlint 1.7.12 on both workflows: no finding beyond one style note `main` already has.
+
+**The Python images take Debian's fixes of the day too** (2026-12-08). The night of `v0.1.19`
+failed from its third run on with **28 to act on**: nine OpenSSL advisories, each in `openssl`,
+`libssl3t64` and `openssl-provider-legacy`, and the interpreter's. Debian had published OpenSSL
+3.5.10 a week after `python:3.14-slim-trixie` was last rebuilt, and a release waited for the
+maintainers' next rebuild. Both Python images now run `apt-get update && apt-get upgrade` in the
+stage they ship — the rule the console's `apk upgrade` already followed — and
+`test_an_image_ships_its_distribution_s_fixes_of_the_day` holds all three released images to it.
+The interpreter's advisory, CVE-2026-119170, is **accepted until 2027-02-28**: it is a regression of
+3.14.10 that matters only with OpenSSL in FIPS mode, which neither image runs, and the fixed 3.14.11
+has not been released.
+

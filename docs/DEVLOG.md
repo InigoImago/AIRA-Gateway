@@ -5,6 +5,39 @@ Keep entries short; link to ADRs/FRDs/commits for detail.
 
 ---
 
+## v0.1.19's 28 findings to act on: Debian's OpenSSL of the day, and the interpreter accepted (2026-12-08)
+
+The nightly check had failed since 2026-12-04 with **28 to act on** in `v0.1.19`. Grype 0.121.3,
+run here against the release's own documents (checksums verified) and that day's database, gave the
+same count and the list:
+
+- **27 are OpenSSL**: nine advisories, all rated high by Grype (Trivy rates two of them high),
+  each in `openssl`, `libssl3t64` and `openssl-provider-legacy` of both Python images. The fix,
+  3.5.10-1~deb13u1, is in `trixie-security`; `python:3.14-slim-trixie` was last rebuilt on
+  2026-11-24 and still carries 3.5.9.
+- **1 is the interpreter**, CVE-2026-119170 (GHSA-vq78-g94j-3ppp): a regression of 3.14.10 alone in
+  how `hashlib` enforces FIPS algorithms, which matters only with OpenSSL in FIPS mode. CPython's
+  newest tag is still 3.14.10.
+
+What changed:
+
+- **Both Python images install Debian's updates of the day** in the stage they ship
+  (`apt-get update && apt-get upgrade`), as the console already did with `apk upgrade`. In a
+  container with the same base, the upgrade installs OpenSSL 3.5.10 and Python's `ssl` reports
+  `OpenSSL 3.5.10`. `test_an_image_ships_its_distribution_s_fixes_of_the_day` asks it of the last
+  stage of each image the release builds, and that list is held to the release job's.
+- **CVE-2026-119170 is accepted until 2027-02-28.** Neither image runs OpenSSL in FIPS mode: no FIPS
+  provider is installed, `openssl list -providers` names only the default one and
+  `_hashlib.get_fips_mode()` answers 0.
+- **OpenTelemetry 1.45.2 / 0.66b2**, the family together: the API before 1.45.2 parses a
+  `traceparent` with an embedded newline in quadratic time (GHSA-mf5v-w3w3-f6cg, medium). HTTP
+  headers cannot carry a newline; a Kafka header can, and the gateway's consumer extracts one. The
+  floor in `libs/pyproject.toml` and its test move to 1.45.2. 1.45.3 exists but is a week old.
+
+Mutations SUP-29–SUP-34 (3006). The check of the Debian archive needed HTTPS here: the sandbox's
+proxy refuses `http://deb.debian.org`, so a local build of the Dockerfile as written fails at
+`apt-get update`; the release builds on GitHub, where it does not.
+
 ## OpenCode 1's own install, and the interface tests that ran into it (2026-12-02)
 
 The two OpenCode 1 budget-plugin tests that failed `make ci` on 2026-12-01 (on `main` too) were not

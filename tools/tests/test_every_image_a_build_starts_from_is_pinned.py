@@ -118,3 +118,54 @@ def test_the_console_is_served_by_nginx_s_stable_line() -> None:
 
     assert version, f"the console's base `{runtime}` names no nginx line"
     assert int(version["minor"]) % 2 == 0, f"`{runtime}` is a mainline line, not nginx's stable one"
+
+
+#: The images a release publishes (`.github/workflows/ci.yml`, `docker/build-push-action`). The
+#: development stack's own images — the Windows domain — ship to nobody.
+SHIPPED = [
+    ROOT / "gateway/Dockerfile",
+    ROOT / "management/backend/Dockerfile",
+    ROOT / "management/frontend/Dockerfile",
+]
+
+#: What brings a runtime image's distribution up to its repository's state of the day, by the base
+#: it starts from. For Debian the lists must be fetched in the same step: `apt-get upgrade` on the
+#: lists the base shipped with finds nothing to install and still exits 0.
+_UPGRADE = {
+    "python:": (re.compile(r"apt-get update\b.*&&.*apt-get upgrade --yes\b", re.S),),
+    "nginx:": (re.compile(r"apk upgrade\b"),),
+}
+
+
+def _runtime_stage(path: Path) -> tuple[str, str]:
+    """``(base, text)`` of the last stage — the one the image ships — with continuation lines
+    joined, so one ``RUN`` reads as one instruction."""
+    text = path.read_text(encoding="utf-8").replace("\\\n", " ")
+    stages = re.split(r"(?m)^FROM\s+", text)
+    last = stages[-1]
+    return last.split()[0], last
+
+
+def test_the_shipped_images_are_the_ones_a_release_builds() -> None:
+    """The list above against the release job, so an image added there is not left unchecked."""
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    built = set(re.findall(r"(?m)^\s+file:\s+(\S*Dockerfile)\s*$", workflow))
+
+    assert built == {str(path.relative_to(ROOT)) for path in SHIPPED}
+
+
+@pytest.mark.parametrize("path", SHIPPED, ids=lambda path: str(path.relative_to(ROOT)))
+def test_an_image_ships_its_distribution_s_fixes_of_the_day(path: Path) -> None:
+    """A base is rebuilt on its maintainers' schedule; a fix the distribution published since — the
+    OpenSSL update Debian shipped a week after `python:3.14-slim-trixie` was last built — reaches
+    the image only if its own build installs it. Asked of the stage that ships, since an upgrade in
+    a build stage leaves nothing behind."""
+    base, stage = _runtime_stage(path)
+    (patterns,) = [found for prefix, found in _UPGRADE.items() if base.startswith(prefix)] or [()]
+    assert patterns, f"{path.relative_to(ROOT)}: no known way to update the base `{base}`"
+
+    runs = re.findall(r"(?m)^RUN\s+(.*)$", stage)
+    assert any(all(p.search(run) for p in patterns) for run in runs), (
+        f"{path.relative_to(ROOT)}: the image ships `{base}` as last rebuilt, without the fixes "
+        "its distribution has published since"
+    )

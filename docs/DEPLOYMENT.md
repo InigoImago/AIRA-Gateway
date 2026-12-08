@@ -613,12 +613,13 @@ When it fails, answer each finding to act on in one of two ways:
 
 - **Update it.** The report names the version that fixes it. A Python package is raised in
   `uv.lock`, an npm package of the console in `management/frontend/package-lock.json`, and a GitHub
-  Action where it is pinned. The console's Alpine packages take the fix at the next
-  release, since its build installs every Alpine update of the day. The Python images' Debian
-  packages and the Python interpreter come with their base image: they are fixed once its
-  maintainers rebuild it, and every release builds from the newest. A finding Debian will not fix
-  in the base's Debian release is fixed only by moving the base to the release that carries the
-  fix — the Python images build on Debian 13 (`-slim-trixie`) for that reason. Then release. From
+  Action where it is pinned. The operating-system packages of every image take the fix at the
+  next release: the console's build installs every Alpine update of the day, the Python images'
+  every Debian security update of the day. The Python interpreter comes with the Python images'
+  base image, and is fixed once its maintainers rebuild it with the fixed release; every release
+  builds from the newest. A finding Debian will not fix in the base's Debian release is fixed only
+  by moving the base to the release that carries the fix — the Python images build on Debian 13
+  (`-slim-trixie`) for that reason. Then release. From
   the next night the newest release is the one that carries the update.
 - **Or accept it**, with a reason a reviewer can check and a date at most a year ahead:
 

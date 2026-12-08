@@ -23,3 +23,14 @@
 # documents = ["aira-gateway", "aira-management"]
 # reason = "Only reachable by parsing XML, which neither service does."
 # until = 2027-02-28
+
+[[accepted]]
+vulnerability = "CVE-2026-119170"
+package = "python"
+documents = ["aira-gateway", "aira-management"]
+reason = """A regression in 3.14.10 alone (GHSA-vq78-g94j-3ppp): hashlib does not enforce FIPS \
+algorithms when OpenSSL runs in FIPS mode. Neither image does — the FIPS provider is not installed, \
+OpenSSL lists only its default provider and `_hashlib.get_fips_mode()` answers 0 — and no \
+installation is told to switch it on. CPython 3.14.11, which fixes it, has not been released; the \
+base image follows it, and so does this entry's removal."""
+until = 2027-02-28
