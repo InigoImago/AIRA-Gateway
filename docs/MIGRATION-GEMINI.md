@@ -537,7 +537,8 @@ Three that surprise people:
 **Attachments** go inline, as `inlineData` with a `mimeType` and base64 `data`. Fifteen media types
 are accepted — `application/pdf`, `application/x-javascript`, `text/javascript`, `text/plain`,
 `text/html`, `text/md`, `text/csv`, `text/xml`, `text/rtf`, `image/png`, `image/jpg`, `image/jpeg`,
-`image/webp`, `image/heic`, `image/heif` — at most 16 parts and 6 MiB of them in all. A PDF or an
+`image/webp`, `image/heic`, `image/heif` — by default at most 16 parts and 6 MiB of them in all, counted
+across the whole conversation a request carries; an installation can raise both. A PDF or an
 image must carry its format's signature bytes; the text types have none to check. A model reads only
 the types its catalogue entry declares.
 

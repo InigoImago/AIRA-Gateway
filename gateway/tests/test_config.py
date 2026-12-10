@@ -138,6 +138,8 @@ def test_the_database_url_carries_the_credentials_exactly(
         ("anomaly_interval_seconds", 0),
         ("anomaly_interval_seconds", float("nan")),
         ("max_embedding_batch", 0),
+        ("max_attachments", 0),
+        ("max_attachment_bytes", -1),
         ("max_response_schema_bytes", 0),
         ("vertex_timeout_seconds", 0),
     ],

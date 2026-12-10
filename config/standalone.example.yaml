@@ -462,6 +462,12 @@ max:
   # tokens of conversation; the gateway's own default, when this line is absent, is 8 MiB, and
   # every proxy in front must let through at least what is set here.
   request_bytes: 1048576
+  # Documents and images one request may carry, counted across the whole conversation it carries:
+  # a coding assistant resends every file it has read with each step. Their decoded bytes, per
+  # part and in all, fit in request_bytes only at three quarters of it, since base64 adds a third —
+  # raise the two together. The gateway's own defaults are 16 and 6 MiB.
+  attachments: 16
+  attachment_bytes: 786432
   auth_failures_per_minute: 60
   embedding_batch: 64
   embedding_chars: 32768

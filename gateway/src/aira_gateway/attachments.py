@@ -61,6 +61,15 @@ MAX_PART_BYTES = 6 * 1024 * 1024
 MAX_TOTAL_BYTES = 6 * 1024 * 1024
 MAX_PARTS = 16
 
+#: Why a request a caller sent with one file can carry twenty: every turn of the conversation goes
+#: with each step, the files read in earlier turns included, so the remedy is the caller's to take.
+#: A part too large on its own is not told this — a new conversation does not shrink it.
+_ACROSS_THE_CONVERSATION = (
+    "Attachments are counted across the whole conversation sent with the request, earlier turns "
+    "included: a coding assistant resends every file it has read with each step. Start a new "
+    "session or compact this one to drop them, or ask the gateway's operator to raise the limit."
+)
+
 #: The key naming a part's media type, in either spelling. **A dict carrying one of these together
 #: with `data` is inline binary, wherever it sits** — the KIRA shape has no wrapper, so recognising
 #: the shape covers every surface where a list of wrapper keys covered one.
@@ -140,7 +149,8 @@ def check_bounds(sizes: list[int], limits: Limits) -> None:
     """
     if len(sizes) > limits.max_parts:
         raise AttachmentRejected(
-            f"A request may carry at most {limits.max_parts} attachments ({len(sizes)} given)."
+            f"This request carries {len(sizes)} attachments; at most {limits.max_parts} are "
+            f"allowed. {_ACROSS_THE_CONVERSATION}"
         )
     for index, size in enumerate(sizes):
         if size > limits.max_part_bytes:
@@ -150,7 +160,8 @@ def check_bounds(sizes: list[int], limits: Limits) -> None:
     total = sum(sizes)
     if total > limits.max_total_bytes:
         raise AttachmentRejected(
-            f"Attachments total {total} bytes, above the {limits.max_total_bytes} allowed."
+            f"Attachments total {total} bytes, above the {limits.max_total_bytes} allowed. "
+            f"{_ACROSS_THE_CONVERSATION}"
         )
 
 

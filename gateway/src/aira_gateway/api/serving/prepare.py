@@ -155,7 +155,7 @@ async def prepare_for_dispatch(
         trail.tools_declared = len(canonical.tools)
         # Requests that can never succeed are refused before they spend an allowance.
         check_not_empty(canonical)
-        check_attachment_bounds(canonical)
+        check_attachment_bounds(request, canonical)
         check_sampling(canonical)
         await check_tools_permitted(request, canonical)
         canonical = await resolve_reasoning(request, canonical, asked_for=reasoning_asked_for)

@@ -138,7 +138,7 @@ def check_not_empty(canonical: CanonicalRequest) -> None:
         )
 
 
-def check_attachment_bounds(canonical: CanonicalRequest) -> None:
+def check_attachment_bounds(request: Request, canonical: CanonicalRequest) -> None:
     """Refuse a request carrying more attachments, or more bytes of them, than one request may.
 
     Across the whole request — one document split over five messages is still one large request —
@@ -146,7 +146,13 @@ def check_attachment_bounds(canonical: CanonicalRequest) -> None:
     none, and a KIRA request carried hundreds of attachments, each decoded, hashed, forwarded and
     reserved for.
     """
-    check_bounds([part.size for part in canonical.attachments], Limits())
+    settings = settings_of(request)
+    limits = Limits(
+        max_part_bytes=settings.max_attachment_bytes,
+        max_total_bytes=settings.max_attachment_bytes,
+        max_parts=settings.max_attachments,
+    )
+    check_bounds([part.size for part in canonical.attachments], limits)
 
 
 def check_rerank_shape(rerank: CanonicalRerankRequest, max_records: int) -> None:

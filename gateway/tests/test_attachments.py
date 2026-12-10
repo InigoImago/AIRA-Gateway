@@ -418,8 +418,58 @@ async def test_each_surface_refuses_more_attachments_than_a_request_may_carry(su
 
     # Each in its own surface's status: the predecessor answers a wrong attachment `422`.
     assert response.status_code == (400 if surface == "gemini" else 422), response.text
-    assert f"at most {MAX_PARTS} attachments" in response.text
+    assert f"at most {MAX_PARTS} are allowed" in response.text
     assert [row.outcome for row in rows] == ["invalid_request"]
+
+
+def _pdfs(count: int) -> dict[str, Any]:
+    part = {"inlineData": {"mimeType": "application/pdf", "data": _b64(PDF)}}
+    return {"contents": [{"role": "user", "parts": [part] * count}]}
+
+
+async def _send(app, body: dict[str, Any]):  # noqa: ANN001, ANN202
+    with TestClient(app) as client:
+        await _declare(app, "mock-1", **_READS_PDF)
+        return client.post("/v1beta/models/mock-1:generateContent", json=body)
+
+
+async def test_the_attachment_count_is_the_installation_s_to_set() -> None:
+    """A coding assistant resends every file it has read with each step, so a converting session
+    passes sixteen long before its user has sent sixteen files. An installation raises the count
+    without a new image, and lowers it the same way."""
+    raised = await _send(_app(max_attachments=MAX_PARTS + 4), _pdfs(MAX_PARTS + 3))
+    lowered = await _send(_app(max_attachments=2), _pdfs(3))
+
+    assert raised.status_code == 200, raised.text
+    assert lowered.status_code == 400
+    assert "carries 3 attachments; at most 2 are allowed" in lowered.text
+
+
+async def test_the_attachment_bytes_are_the_installation_s_to_set() -> None:
+    """One setting bounds a part and the whole: a part is never allowed more than all of them."""
+    one_part = await _send(_app(max_attachment_bytes=len(PDF) - 1), _pdfs(1))
+    in_all = await _send(_app(max_attachment_bytes=len(PDF) + 1), _pdfs(2))
+
+    assert one_part.status_code == 400
+    assert f"exceeds the {len(PDF) - 1} allowed per part" in one_part.text
+    assert in_all.status_code == 400
+    assert f"above the {len(PDF) + 1} allowed" in in_all.text
+
+
+def test_a_refusal_by_count_or_sum_says_the_earlier_turns_count_and_what_to_do() -> None:
+    """`at most 16 attachments (19 given)` sent a developer looking for the nineteen files they
+    had never attached: the assistant had resent the ones it read. The refusal says so, and names
+    the remedy that is theirs. A single part too large is not told to start over — that would not
+    shrink it."""
+    limits = Limits(max_part_bytes=100, max_total_bytes=150, max_parts=2)
+    for sizes in ([1, 1, 1], [100, 51]):
+        with pytest.raises(AttachmentRejected) as refused:
+            check_bounds(sizes, limits)
+        assert "earlier turns included" in str(refused.value)
+        assert "Start a new session or compact this one" in str(refused.value)
+    with pytest.raises(AttachmentRejected) as alone:
+        check_bounds([101], limits)
+    assert "earlier turns" not in str(alone.value)
 
 
 def test_bounds_are_counted_across_the_request_not_per_message() -> None:

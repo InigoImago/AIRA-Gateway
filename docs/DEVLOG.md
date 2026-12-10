@@ -5,6 +5,26 @@ Keep entries short; link to ADRs/FRDs/commits for detail.
 
 ---
 
+## The attachment bounds are the installation's, and the refusal says why (2026-12-10)
+
+A developer using OpenCode with an Anthropic model to turn several Markdown files into one PDF was
+refused with `A request may carry at most 16 attachments (19 given)`. The count is taken across the
+whole request (`FRD-110` FR-5), and a coding assistant resends the conversation with every step:
+each PDF or page image the model opened to check its own output stays in the history as
+`inlineData`, so the session passed sixteen without its user attaching anything like that many. The
+request itself was not seen here; that is the cause the message and the code admit.
+
+- **`AIRA_MAX_ATTACHMENTS`** (16) and **`AIRA_MAX_ATTACHMENT_BYTES`** (6 MiB, per part and in all)
+  replace the constants in `check_attachment_bounds`; both refuse to start at zero or below. The
+  bytes stay inside `AIRA_MAX_REQUEST_BYTES`, which `CONFIGURATION.md` now says must grow with
+  them, by four thirds for base64.
+- **The refusal** by count or by sum now says that earlier turns are counted, that a coding
+  assistant resends what it has read, and that a new or compacted session drops them. A single
+  part too large is not told so: starting over would not shrink it.
+- Mutations `ATB-1`–`ATB-5`, all caught; `FXG2-10` re-anchored.
+
+---
+
 ## v0.1.19's 28 findings to act on: Debian's OpenSSL of the day, and the interpreter accepted (2026-12-08)
 
 The nightly check had failed since 2026-12-04 with **28 to act on** in `v0.1.19`. Grype 0.121.3,

@@ -255,6 +255,13 @@ class GatewaySettings(BaseAiraSettings):
     # liveness probe's included.
     max_request_bytes: int = Field(default=8 * 1024 * 1024, gt=0)
 
+    # Attachments one request may carry, and their decoded bytes — per part and in all (FRD-110
+    # FR-5). Counted across the whole request, earlier turns included. The bytes sit inside
+    # `max_request_bytes`, which base64 inflates by a third: raising them alone turns this
+    # refusal into a 413.
+    max_attachments: int = Field(default=16, gt=0)
+    max_attachment_bytes: int = Field(default=6 * 1024 * 1024, gt=0)
+
     # Bounds on a caller-supplied response schema (FRD-112 FR-3). It is forwarded, never executed,
     # so these are the gateway's whole exposure to it.
     max_response_schema_bytes: int = Field(default=32 * 1024, gt=0)

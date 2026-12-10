@@ -89,6 +89,13 @@ question is about.
 - **FR-5 Bounds.** A per-part size limit, a per-request total, and a maximum number of parts. The
   existing body ceiling (`AIRA_MAX_REQUEST_BYTES`, 8 MiB) still applies and is now the outer bound
   of several: base64 inflates by a third, so an 8 MiB body carries at most ~6 MiB of document.
+  *As built*, the count (16) and the bytes (6 MiB, per part and in all) are counted across the whole
+  request and are the installation's to set: `AIRA_MAX_ATTACHMENTS`, `AIRA_MAX_ATTACHMENT_BYTES`.
+  A coding assistant resends every file it has read with each step, so a session converting
+  Markdown into PDF and opening each result passed sixteen with nineteen attachments its user had
+  never sent one by one. A refusal by count or by sum says that earlier turns are counted and that
+  a new or compacted session drops them; a single part too large is not told so, since starting
+  over would not shrink it.
 - **FR-6 Budget estimation accounts for attachments.** See §5.3 — this is the requirement most
   likely to be got wrong, and the one with money attached.
 - **FR-7 Persistence stores a description, not the bytes.** See §5.4.
